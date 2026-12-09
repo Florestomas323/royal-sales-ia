@@ -54,6 +54,15 @@ Royal Sales IA es una aplicación **Next.js 16 (App Router)** renderizada mayori
 - `components/auth/require-auth.tsx`: guard que redirige a `/login` sin sesión.
 - Limitación conocida: la sesión del **SDK web** no está disponible en el middleware de Next, por lo que la protección de rutas es del lado cliente. La protección real de datos es responsabilidad de las Security Rules.
 
+### 3.1b Recuperación de contraseña y MFA (TOTP)
+
+- **Recuperación:** `sendPasswordReset` en `auth-context.tsx` (Firebase `sendPasswordResetEmail`). La pantalla responde siempre igual exista o no la cuenta (sin enumeración) y espera 60 s entre envíos. Decisiones puras en `lib/auth/password-reset.ts`. La plantilla del correo se edita en Firebase Console → Authentication → Templates.
+- **MFA TOTP** (requiere *Firebase Authentication with Identity Platform*):
+  - Inscripción y retiro por usuario en Configuración → Seguridad (`components/settings/security-settings.tsx`, `lib/firebase/mfa-client.ts`). El secreto solo viaja entre el navegador y Firebase.
+  - Login: `auth/multi-factor-auth-required` → paso de código en `auth-form.tsx`, para correo y para Google.
+  - Activación del proyecto: TOTP no tiene interruptor en la consola; el super admin lo activa en Configuración → Super admin (`POST /api/admin/auth-config`), que llama al endpoint REST de configuración con la cuenta de servicio (no usa `firebase-admin/auth`, ver 3.3). Lee la config actual y solo agrega o enciende TOTP.
+  - Exigencia en servidor: `MFA_REQUIRED_ROLES` (ej. `super_admin,client_admin`) hace que `authenticateRequest` responda 403 `mfa_required` si la sesión no se abrió con segundo factor (claim `firebase.sign_in_second_factor`). Vacío = no exige nada. Activarla solo cuando esas personas ya inscribieron su app. Las Security Rules todavía no lo exigen.
+
 ### 3.2 Firestore
 
 - `lib/firebase/client.ts`: inicializa la app y exporta `auth` y `db`.

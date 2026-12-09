@@ -633,6 +633,8 @@ const MUTATION_MESSAGES: Record<string, string> = {
   invalid_body: "Faltan datos obligatorios.",
   server_not_configured: "El servidor no está configurado. Avisa al administrador.",
   internal: "No se pudo completar la operación. Inténtalo de nuevo.",
+  mfa_required:
+    "Tu rol exige verificación en dos pasos. Actívala en Configuración → Seguridad y vuelve a iniciar sesión.",
 }
 
 export class MutationError extends Error {

@@ -2,7 +2,7 @@
 
 import * as React from "react"
 import { toast } from "sonner"
-import { Building2, DatabaseZap, FlaskConical, Plus, UsersRound } from "lucide-react"
+import { Building2, DatabaseZap, FlaskConical, Plus, ShieldCheck, UsersRound } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/card"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { useWorkspace } from "@/lib/firebase/workspace-context"
+import { auth } from "@/lib/firebase/client"
 import { createWorkspace } from "@/lib/firebase/workspaces"
 import {
   MIGRATABLE_COLLECTIONS,
@@ -53,6 +54,7 @@ export function SuperAdminTools() {
       <NormalizationCard workspaceId={workspaceId} />
       <SeedCard workspaceId={workspaceId} workspaceName={currentWorkspace?.name ?? null} />
           <SeatLedgerCard />
+      <MfaProjectCard />
     </div>
   )
 }
@@ -376,6 +378,77 @@ function SeatLedgerCard() {
         </Button>
         <Button size="sm" onClick={handleRun} disabled={busy || !rows || rows.length === 0}>
           {t.superAdmin.seatsRun(rows?.length ?? 0)}
+        </Button>
+      </CardFooter>
+    </Card>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Project-level TOTP switch. The Firebase console has no switch for TOTP, so
+ * the server enables it with its service account (/api/admin/auth-config).
+ * Shows Google's real answer; never reports "enabled" unless Google says so.
+ */
+function MfaProjectCard() {
+  const m = t.superAdmin.mfa
+  const [state, setState] = React.useState<string | null | undefined>(undefined)
+  const [message, setMessage] = React.useState<string | null>(null)
+  const [busy, setBusy] = React.useState(false)
+
+  async function call(method: "GET" | "POST") {
+    setBusy(true)
+    setMessage(null)
+    try {
+      const token = await auth.currentUser?.getIdToken()
+      const res = await fetch("/api/admin/auth-config", {
+        method,
+        headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: method === "POST" ? JSON.stringify({ enable: true }) : undefined,
+      })
+      const body = (await res.json().catch(() => ({}))) as { totp?: string | null; error?: string; detail?: string }
+      if (!res.ok) {
+        const e = m.errors
+        setMessage(
+          body.error === "not_configured"
+            ? e.not_configured
+            : body.error === "not_upgraded"
+              ? `${e.not_upgraded} (${body.detail ?? ""})`
+              : body.error === "permission_denied"
+                ? `${e.permission_denied} (${body.detail ?? ""})`
+                : e.google_error(body.detail ?? body.error ?? String(res.status)),
+        )
+        return
+      }
+      setState(body.totp ?? null)
+      if (method === "POST" && body.totp === "ENABLED") toast.success(m.enabled)
+    } catch (err) {
+      setMessage(describeError(err).message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ShieldCheck className="size-4" />
+          {m.title}
+        </CardTitle>
+        <CardDescription>{m.description}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2 text-sm">
+        {state !== undefined && <p>{state ? m.stateLabel(state) : m.notEnabled}</p>}
+        {message && <p className="text-destructive">{message}</p>}
+      </CardContent>
+      <CardFooter className="justify-end gap-2">
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void call("GET")}>
+          {m.check}
+        </Button>
+        <Button type="button" disabled={busy || state === "ENABLED"} onClick={() => void call("POST")}>
+          {m.enable}
         </Button>
       </CardFooter>
     </Card>

@@ -73,6 +73,24 @@ export const t = {
   },
 
   superAdmin: {
+    mfa: {
+      title: 'Verificación en dos pasos (TOTP) del proyecto',
+      description:
+        'TOTP no se activa desde la consola de Firebase: se activa aquí, con la cuenta de servicio del servidor. Antes, el proyecto debe estar en Firebase Authentication with Identity Platform.',
+      check: 'Comprobar estado',
+      enable: 'Activar TOTP',
+      enabled: 'TOTP activado en el proyecto',
+      stateLabel: (state: string) => `Estado de TOTP: ${state}`,
+      notEnabled: 'TOTP no está activado.',
+      errors: {
+        not_configured: 'El servidor no tiene FIREBASE_SERVICE_ACCOUNT_JSON configurado.',
+        not_upgraded:
+          'El proyecto aún no está en Identity Platform. En Firebase Console: Authentication → Settings → actualiza a «Firebase Authentication with Identity Platform».',
+        permission_denied:
+          'La cuenta de servicio no tiene permiso para cambiar la configuración de Authentication. En Google Cloud → IAM, dale el rol «Firebase Authentication Admin».',
+        google_error: (detail: string) => `Google respondió con un error: ${detail}`,
+      },
+    },
     tab: 'Super admin',
     title: 'Herramientas de super admin',
     description:
@@ -214,6 +232,36 @@ export const t = {
     passwordHint: 'Mínimo 6 caracteres.',
     haveAccount: '¿Ya tienes cuenta?',
     goToSignIn: 'Inicia sesión',
+    forgotPassword: '¿Olvidaste tu contraseña?',
+    resetTitle: 'Recupera tu contraseña',
+    resetSubtitle: 'Escribe tu correo y te enviaremos un enlace para crear una nueva contraseña.',
+    sendResetLink: 'Enviar enlace',
+    sendingResetLink: 'Enviando…',
+    resetSent:
+      'Si ese correo tiene una cuenta, te enviamos un enlace para crear una nueva contraseña. Revisa también la carpeta de spam.',
+    resendIn: (seconds: number) => `Puedes pedir otro enlace en ${seconds} s.`,
+    resetGoogleNote: 'Si entras con Google, no necesitas contraseña: usa «Continuar con Google».',
+    backToSignIn: 'Volver a iniciar sesión',
+    mfaTitle: 'Verificación en dos pasos',
+    mfaSubtitle: 'Escribe el código de 6 dígitos que muestra tu app autenticadora.',
+    mfaCode: 'Código de verificación',
+    mfaVerify: 'Verificar',
+    mfaVerifying: 'Verificando…',
+    mfaNoTotp:
+      'Esta cuenta tiene un segundo factor que Royal Sales IA no admite. Pide ayuda al administrador.',
+    mfaErrors: {
+      invalid_code: 'Código incorrecto o vencido. Escribe el código que muestra ahora tu app.',
+      recent_login:
+        'Por seguridad, cierra sesión y vuelve a entrar antes de cambiar la verificación en dos pasos.',
+      unverified_email:
+        'Verifica tu correo antes de activar la verificación en dos pasos. Revisa tu bandeja de entrada.',
+      not_enabled:
+        'La verificación en dos pasos aún no está activada en el proyecto. El super admin debe activarla.',
+      rate_limited: 'Demasiados intentos. Espera unos minutos e inténtalo de nuevo.',
+      session_expired: 'La verificación expiró. Vuelve a iniciar sesión.',
+      network: 'Error de red. Revisa tu conexión e inténtalo de nuevo.',
+      error: 'No se pudo completar la verificación. Inténtalo de nuevo.',
+    },
     heroTitle:
       'El sistema operativo de IA para equipos de marketing y ventas de alto rendimiento.',
     rights: 'Todos los derechos reservados.',
@@ -1133,8 +1181,39 @@ export const t = {
     tabs: {
       workspace: 'Workspace',
       profile: 'Perfil',
+      security: 'Seguridad',
       notifications: 'Notificaciones',
       billing: 'Facturación',
+    },
+    security: {
+      title: 'Verificación en dos pasos',
+      description:
+        'Además de tu contraseña, pide un código de 6 dígitos de una app autenticadora al iniciar sesión.',
+      statusOn: 'Activada',
+      statusOff: 'Desactivada',
+      googleNote:
+        'Si entras con Google, también puedes activar la verificación en dos pasos de tu cuenta de Google.',
+      enroll: 'Activar verificación en dos pasos',
+      addAnother: 'Agregar otro dispositivo',
+      addAnotherHint:
+        'Agrega un segundo dispositivo de respaldo: si pierdes el teléfono, podrás seguir entrando.',
+      step1:
+        'Agrega la cuenta en tu app autenticadora (Contraseñas de iPhone, Google Authenticator, 1Password…).',
+      openInApp: 'Abrir en la app autenticadora',
+      secretLabel: 'O escribe esta clave a mano',
+      step2: 'Escribe el código de 6 dígitos que muestra la app.',
+      deviceName: 'Nombre del dispositivo',
+      deviceNamePlaceholder: 'iPhone de Tomas',
+      defaultDeviceName: 'App autenticadora',
+      confirm: 'Confirmar',
+      cancel: 'Cancelar',
+      enrolled: 'Verificación en dos pasos activada',
+      enrolledDescription: 'La próxima vez que inicies sesión te pediremos el código.',
+      remove: 'Quitar',
+      confirmRemove: 'Confirmar: quitar',
+      removed: 'Dispositivo quitado',
+      enrolledOn: (date: string) => `Agregado el ${date}`,
+      loading: 'Preparando…',
     },
     workspace: {
       title: 'Workspace',

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useEffect, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
 import { Loader2 } from "lucide-react"
 import { FirebaseError } from "firebase/app"
@@ -16,6 +16,9 @@ import {
 } from "@/components/ui/field"
 import { useAuth } from "@/lib/firebase/auth-context"
 import { checkInvitation } from "@/lib/firebase/invitations"
+import { answerMfaChallenge, mfaChallengeFrom, type MfaChallenge } from "@/lib/firebase/mfa-client"
+import { cooldownSecondsLeft } from "@/lib/auth/password-reset"
+import { mfaErrorKind, normalizeTotpCode } from "@/lib/auth/mfa"
 import { t } from "@/lib/i18n"
 
 /**
@@ -24,12 +27,15 @@ import { t } from "@/lib/i18n"
  *   "activate" → the person types the email they were invited with; the server
  *                confirms an unclaimed invitation exists before any account is
  *                created. Without one, no account is created at all.
+ *   "reset"    → password recovery: always the same neutral answer, whether or
+ *                not the email has an account (no enumeration).
+ *   "mfa"      → second step when the account has TOTP enrolled.
  *
  * The security boundary is NOT this screen: a Firebase Auth account grants no
  * data access by itself. Reading anything requires `memberships/{uid}`, which
  * Security Rules only allow to be created by matching an invitation.
  */
-type Mode = "signin" | "activate"
+type Mode = "signin" | "activate" | "reset" | "mfa"
 
 function friendlyError(code: string): string {
   const e = t.auth.errors
@@ -88,7 +94,7 @@ function GoogleMark() {
 }
 
 export function AuthForm() {
-  const { signIn, signUp, signInWithGoogle } = useAuth()
+  const { signIn, signUp, signInWithGoogle, sendPasswordReset } = useAuth()
   const router = useRouter()
 
   const [mode, setMode] = useState<Mode>("signin")
@@ -101,8 +107,23 @@ export function AuthForm() {
   const [googleLoading, setGoogleLoading] = useState(false)
   /** Set once the server confirmed an invitation for this exact email. */
   const [invitedEmail, setInvitedEmail] = useState<string | null>(null)
+  /** Pending second step after a correct password / Google sign-in. */
+  const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
+  const [mfaCode, setMfaCode] = useState("")
+  /** When the last reset link was requested, for the resend cooldown. */
+  const [lastResetAt, setLastResetAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const resetCooldown = cooldownSecondsLeft(lastResetAt, now)
+
+  useEffect(() => {
+    if (resetCooldown <= 0) return
+    const id = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [resetCooldown])
 
   const isActivate = mode === "activate"
+  const isReset = mode === "reset"
+  const isMfa = mode === "mfa"
   const invitationConfirmed = isActivate && invitedEmail === email.trim().toLowerCase()
 
   function switchMode(next: Mode) {
@@ -111,6 +132,73 @@ export function AuthForm() {
     setNotice(null)
     setInvitedEmail(null)
     setPassword("")
+    setChallenge(null)
+    setMfaCode("")
+  }
+
+  /** A correct first factor on an account with MFA: ask for the code. */
+  function startMfaStep(err: unknown): boolean {
+    const next = mfaChallengeFrom(err)
+    if (!next) return false
+    if (!next.totpHint) {
+      setError(t.auth.mfaNoTotp)
+    } else {
+      setChallenge(next)
+      setMfaCode("")
+      setMode("mfa")
+      setError(null)
+      setNotice(null)
+    }
+    return true
+  }
+
+  async function handleReset() {
+    setError(null)
+    setNotice(null)
+    if (resetCooldown > 0) return
+    setSubmitting(true)
+    try {
+      const outcome = await sendPasswordReset(email.trim().toLowerCase())
+      const e = t.auth.errors
+      if (outcome === "sent") {
+        setNotice(t.auth.resetSent)
+        const sentAt = Date.now()
+        setLastResetAt(sentAt)
+        setNow(sentAt)
+      } else if (outcome === "invalid_email") {
+        setError(e.invalidEmail)
+      } else if (outcome === "rate_limited") {
+        setError(e.tooManyRequests)
+      } else if (outcome === "network") {
+        setError(e.networkFailed)
+      } else {
+        setError(e.generic)
+      }
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  async function handleMfa() {
+    setError(null)
+    const code = normalizeTotpCode(mfaCode)
+    if (!code || !challenge) {
+      setError(t.auth.mfaErrors.invalid_code)
+      return
+    }
+    setSubmitting(true)
+    try {
+      await answerMfaChallenge(challenge, code)
+      router.replace("/")
+    } catch (err) {
+      const kind = mfaErrorKind((err as { code?: string } | null)?.code)
+      setError(t.auth.mfaErrors[kind])
+      if (kind === "session_expired") {
+        setChallenge(null)
+        setMode("signin")
+      }
+      setSubmitting(false)
+    }
   }
 
   async function handleCheckInvitation() {
@@ -140,6 +228,10 @@ export function AuthForm() {
       await signInWithGoogle()
       router.replace("/")
     } catch (err) {
+      if (startMfaStep(err)) {
+        setGoogleLoading(false)
+        return
+      }
       if (err instanceof FirebaseError) {
         setError(friendlyError(err.code))
       } else {
@@ -167,6 +259,10 @@ export function AuthForm() {
       }
       router.replace("/")
     } catch (err) {
+      if (startMfaStep(err)) {
+        setSubmitting(false)
+        return
+      }
       if (err instanceof FirebaseError) {
         setError(friendlyError(err.code))
       } else {
@@ -178,6 +274,11 @@ export function AuthForm() {
 
   // In activation mode the first step only verifies the invitation.
   function onSubmit(e: FormEvent) {
+    if (isReset || isMfa) {
+      e.preventDefault()
+      void (isReset ? handleReset() : handleMfa())
+      return
+    }
     if (isActivate && !invitationConfirmed) {
       e.preventDefault()
       void handleCheckInvitation()
@@ -190,13 +291,102 @@ export function AuthForm() {
     <form onSubmit={onSubmit} noValidate>
       <div className="mb-6 flex flex-col gap-1.5">
         <h2 className="text-2xl font-semibold tracking-tight text-balance">
-          {isActivate ? t.auth.activateAccount : t.auth.welcomeBack}
+          {isMfa
+            ? t.auth.mfaTitle
+            : isReset
+              ? t.auth.resetTitle
+              : isActivate
+                ? t.auth.activateAccount
+                : t.auth.welcomeBack}
         </h2>
         <p className="text-sm text-muted-foreground">
-          {isActivate ? t.auth.activateSubtitle : t.auth.signInSubtitle}
+          {isMfa
+            ? t.auth.mfaSubtitle
+            : isReset
+              ? t.auth.resetSubtitle
+              : isActivate
+                ? t.auth.activateSubtitle
+                : t.auth.signInSubtitle}
         </p>
       </div>
 
+      {isMfa ? (
+        <FieldGroup>
+          <Field data-invalid={!!error || undefined}>
+            <FieldLabel htmlFor="mfa-code">{t.auth.mfaCode}</FieldLabel>
+            <Input
+              id="mfa-code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9 ]*"
+              maxLength={7}
+              placeholder="123456"
+              value={mfaCode}
+              onChange={(e) => setMfaCode(e.target.value)}
+              aria-invalid={!!error || undefined}
+              autoFocus
+              required
+            />
+          </Field>
+          {error && (
+            <Field data-invalid>
+              <FieldError>{error}</FieldError>
+            </Field>
+          )}
+          <Button type="submit" className="w-full" disabled={submitting}>
+            {submitting && <Loader2 className="animate-spin" data-icon="inline-start" />}
+            {submitting ? t.auth.mfaVerifying : t.auth.mfaVerify}
+          </Button>
+          <FieldDescription className="text-center">
+            <button
+              type="button"
+              className="font-medium text-primary underline underline-offset-4"
+              onClick={() => switchMode("signin")}
+            >
+              {t.auth.backToSignIn}
+            </button>
+          </FieldDescription>
+        </FieldGroup>
+      ) : isReset ? (
+        <FieldGroup>
+          <Field data-invalid={!!error || undefined}>
+            <FieldLabel htmlFor="reset-email">{t.auth.workEmail}</FieldLabel>
+            <Input
+              id="reset-email"
+              type="email"
+              autoComplete="email"
+              placeholder={t.auth.emailPlaceholder}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              aria-invalid={!!error || undefined}
+              required
+            />
+            {notice && !error && <FieldDescription>{notice}</FieldDescription>}
+          </Field>
+          {error && (
+            <Field data-invalid>
+              <FieldError>{error}</FieldError>
+            </Field>
+          )}
+          <Button type="submit" className="w-full" disabled={submitting || resetCooldown > 0 || !email.trim()}>
+            {submitting && <Loader2 className="animate-spin" data-icon="inline-start" />}
+            {submitting ? t.auth.sendingResetLink : t.auth.sendResetLink}
+          </Button>
+          {resetCooldown > 0 && (
+            <FieldDescription className="text-center">{t.auth.resendIn(resetCooldown)}</FieldDescription>
+          )}
+          <FieldDescription className="text-center text-pretty">{t.auth.resetGoogleNote}</FieldDescription>
+          <FieldDescription className="text-center">
+            <button
+              type="button"
+              className="font-medium text-primary underline underline-offset-4"
+              onClick={() => switchMode("signin")}
+            >
+              {t.auth.backToSignIn}
+            </button>
+          </FieldDescription>
+        </FieldGroup>
+      ) : (
       <FieldGroup>
         <Button
           type="button"
@@ -268,6 +458,23 @@ export function AuthForm() {
               required
             />
             {isActivate && !error && <FieldDescription>{t.auth.passwordHint}</FieldDescription>}
+            {!isActivate && (
+              <FieldDescription>
+                <button
+                  type="button"
+                  className="font-medium text-primary underline underline-offset-4"
+                  onClick={() => {
+                    // Keep the typed email: it is the one to recover.
+                    setMode("reset")
+                    setError(null)
+                    setNotice(null)
+                    setPassword("")
+                  }}
+                >
+                  {t.auth.forgotPassword}
+                </button>
+              </FieldDescription>
+            )}
           </Field>
         )}
 
@@ -318,6 +525,7 @@ export function AuthForm() {
           {t.auth.inviteOnlyNotice}
         </FieldDescription>
       </FieldGroup>
+      )}
     </form>
   )
 }
