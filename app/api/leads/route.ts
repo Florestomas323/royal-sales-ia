@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { PIPELINES, PLATFORMS } from "@/lib/constants"
+import { PENDING_LEAD_SCORE, PENDING_LEAD_TEMPERATURE, PIPELINES, PLATFORMS } from "@/lib/constants"
 import { getAdminDb, isAdminNotConfigured } from "@/lib/firebase/admin"
 import { authenticateRequest } from "@/lib/firebase/server-auth"
 import { createOrReuseLeadAtomic, leadOutcomeOf } from "@/lib/lead-dedup-server"
@@ -151,8 +151,9 @@ export async function POST(request: Request) {
       source: source as Platform,
       campaignId: campaignId ?? "",
       campaignName,
-      score: 50,
-      temperature: "warm",
+      // Placeholders: scoring is pending (see LEAD_SCORING_ENABLED).
+      score: PENDING_LEAD_SCORE,
+      temperature: PENDING_LEAD_TEMPERATURE,
       stage: PIPELINES[leadType].initial,
       assignedToId: assignedToId ?? "",
       potentialValue: 0,
