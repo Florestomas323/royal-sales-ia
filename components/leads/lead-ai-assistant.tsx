@@ -5,7 +5,7 @@ import { Sparkles, Send, Copy, Check, MessageSquareText } from "lucide-react"
 import type { Lead } from "@/types"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { STAGE_LABELS, TEMPERATURE_LABELS } from "@/lib/constants"
+import { LEAD_SCORING_ENABLED, STAGE_LABELS, TEMPERATURE_LABELS } from "@/lib/constants"
 import { t } from "@/lib/i18n"
 import { formatCurrency } from "@/lib/format"
 import { cn } from "@/lib/utils"
@@ -33,14 +33,15 @@ function generateReply(lead: Lead, prompt: string): string {
       first,
       lead.nextAction,
       STAGE_LABELS[lead.stage],
-      lead.score,
+      // Never quote the placeholder score as if it were real.
+      LEAD_SCORING_ENABLED ? lead.score : null,
     )
   }
   return t.ai.replies.summary(
     first,
-    lead.score,
+    LEAD_SCORING_ENABLED ? lead.score : null,
     lead.campaignName,
-    TEMPERATURE_LABELS[lead.temperature].toLowerCase(),
+    LEAD_SCORING_ENABLED ? TEMPERATURE_LABELS[lead.temperature].toLowerCase() : null,
     lead.nextAction.toLowerCase(),
   )
 }

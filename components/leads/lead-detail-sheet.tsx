@@ -48,7 +48,7 @@ import { useLeadActivities, type ActorContext } from "@/lib/firebase/activities"
 import { AddNoteForm } from "@/components/leads/add-note-form"
 import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { describeError } from "@/lib/firebase/errors"
-import { LEAD_TYPE_SINGULAR, PIPELINES, PLATFORM_LABELS, STAGE_LABELS, TEMPERATURE_LABELS } from "@/lib/constants"
+import { LEAD_SCORING_ENABLED, LEAD_TYPE_SINGULAR, PIPELINES, PLATFORM_LABELS, STAGE_LABELS, TEMPERATURE_LABELS } from "@/lib/constants"
 import {
   attributionView,
   canDeleteLead,
@@ -492,7 +492,7 @@ function LeadDetailSheetInner({ lead, open, onOpenChange }: LeadDetailSheetProps
                   />
                   <InfoRow
                     label={t.leads.detail.temperature}
-                    value={TEMPERATURE_LABELS[lead.temperature]}
+                    value={LEAD_SCORING_ENABLED ? TEMPERATURE_LABELS[lead.temperature] : t.leads.temperaturePending}
                   />
                   <InfoRow
                     label={t.leads.detail.createdAt}

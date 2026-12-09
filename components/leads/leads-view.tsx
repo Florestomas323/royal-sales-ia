@@ -31,6 +31,7 @@ import { Button } from "@/components/ui/button"
 import { EmptyTrashDialog } from "@/components/leads/empty-trash-dialog"
 import { LeadCard } from "@/components/leads/lead-card"
 import {
+  LEAD_SCORING_ENABLED,
   STAGE_LABELS,
   PIPELINES,
   PLATFORM_LABELS,
@@ -51,10 +52,19 @@ import { cn } from "@/lib/utils"
 type SortKey = "score" | "recent"
 
 /** The trigger must read "Puntaje", never the internal key "score". */
-const SORT_LABELS: Record<SortKey, string> = {
+const ALL_SORT_LABELS: Record<SortKey, string> = {
   score: t.leads.sortByScore,
   recent: t.leads.sortByRecent,
 }
+
+/**
+ * Sorting by score is only offered once scoring is real: today every lead
+ * holds the same placeholder, so "Mayor puntaje" would be an arbitrary order.
+ */
+const SORT_LABELS: Partial<Record<SortKey, string>> = LEAD_SCORING_ENABLED
+  ? ALL_SORT_LABELS
+  : { recent: ALL_SORT_LABELS.recent }
+const DEFAULT_SORT: SortKey = LEAD_SCORING_ENABLED ? "score" : "recent"
 
 /**
  * Filter trigger: full width and 44px tall on phones (readable, tappable),
@@ -125,7 +135,7 @@ export function LeadsView({
   const [stage, setStage] = useState<PipelineStage | "all">("all")
   const [platform, setPlatform] = useState<Platform | "all">("all")
   const [temp, setTemp] = useState<LeadTemperature | "all">("all")
-  const [sort, setSort] = useState<SortKey>("score")
+  const [sort, setSort] = useState<SortKey>(DEFAULT_SORT)
   const [showArchived, setShowArchived] = useState(false)
   const [selected, setSelected] = useState<Lead | null>(null)
   const [open, setOpen] = useState(false)
@@ -320,6 +330,8 @@ export function LeadsView({
               ))}
             </SelectContent>
           </Select>
+          {/* Temperature is a placeholder until scoring is real: no filter on it. */}
+          {LEAD_SCORING_ENABLED && (
           <Select value={temp} onValueChange={(v) => setTemp(v as LeadTemperature | "all")}>
             <SelectTrigger className={FILTER_TRIGGER}>
               <SlidersHorizontal className="size-3.5" data-icon="inline-start" />
@@ -338,6 +350,7 @@ export function LeadsView({
               <SelectItem value="cold">{TEMPERATURE_LABELS.cold}</SelectItem>
             </SelectContent>
           </Select>
+          )}
           {showWorkspaceFilter && (
             <Select
               value={workspaceFilter ?? "all"}
