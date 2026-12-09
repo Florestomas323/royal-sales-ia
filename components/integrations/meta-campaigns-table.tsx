@@ -115,7 +115,8 @@ export function MetaCampaignsTable({
       const wsName = workspaces.find((w) => w.id === targetWorkspaceId)?.name ?? targetWorkspaceId
       toast.success(c.assigned, { description: c.assignedDescription(campaign.name, wsName) })
     } catch (err) {
-      toast.error(c.assignError, { description: err instanceof Error ? err.message : undefined })
+      const code = err instanceof Error ? err.message : undefined
+      toast.error(c.assignError, { description: code === "owned_by_other_workspace" ? c.ownedElsewhere : code })
     } finally {
       setBusyId(null)
     }
