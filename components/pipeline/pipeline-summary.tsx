@@ -1,7 +1,7 @@
 import type { Lead, LeadType } from "@/types"
 import { formatCurrency } from "@/lib/format"
 import { computeMetrics } from "@/lib/metrics"
-import { PIPELINES } from "@/lib/constants"
+import { LEAD_SCORING_ENABLED, PIPELINES } from "@/lib/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import { t } from "@/lib/i18n"
 
@@ -35,8 +35,9 @@ function salesStats(leads: Lead[]): Stat[] {
     },
     {
       label: t.pipeline.stats.avgScore,
-      value: `${avgScore(leads)}`,
-      sub: t.pipeline.stats.avgScoreSub,
+      // No average of placeholders: "—" until scoring is real.
+      value: LEAD_SCORING_ENABLED ? `${avgScore(leads)}` : "—",
+      sub: LEAD_SCORING_ENABLED ? t.pipeline.stats.avgScoreSub : t.pipeline.stats.avgScorePendingSub,
     },
   ]
 }
