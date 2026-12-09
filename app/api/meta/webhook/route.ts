@@ -86,19 +86,6 @@ export async function GET(request: Request) {
   const token = rawToken?.trim()
   const matches = token !== undefined && token === verifyToken
 
-  // TEMPORARY diagnostic logging (remove once the subscription is verified).
-  // Only shapes and lengths — never the token values, never the app secret.
-  console.info(
-    "[meta/webhook][GET] " +
-      `mode=${mode ?? "—"} ` +
-      `hasVerifyToken=${rawToken !== null} ` +
-      `receivedLen=${token?.length ?? 0} ` +
-      `expectedLen=${verifyToken.length} ` +
-      `matches=${matches} ` +
-      `hasChallenge=${challenge !== null} ` +
-      `params=[${[...searchParams.keys()].join(",")}]`,
-  )
-
   if (mode === "subscribe" && matches && challenge !== null) {
     // Meta expects the raw challenge string as the body.
     return new NextResponse(challenge, {
@@ -106,6 +93,8 @@ export async function GET(request: Request) {
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     })
   }
+  // No token lengths, values or query keys in logs: only that it was refused.
+  console.warn("[meta/webhook][GET] verification rejected")
   return new NextResponse("Forbidden", { status: 403 })
 }
 

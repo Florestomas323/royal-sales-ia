@@ -82,12 +82,14 @@ export function canAccessWorkspace(user: ServerUser, workspaceId: string, write:
 }
 
 /**
- * Stricter policy for `metaCampaignLinks`: assigning a Meta campaign decides
- * WHICH WORKSPACE RECEIVES ITS LEADS, so it is limited to account owners.
+ * Policy for `metaCampaignLinks`: assigning a Meta campaign decides WHICH
+ * WORKSPACE RECEIVES ITS LEADS, so it is limited to the workspace's admins.
+ * Owner decision (QA F1-04): the Asistente (manager) manages links exactly
+ * like the Distribuidor (client_admin), inside their own workspace only.
  *
  *   super_admin  → any workspace
- *   client_admin → only their own workspace
- *   manager      → read only (cannot assign, reassign or remove)
+ *   client_admin → only their own workspace (assign, reassign, remove)
+ *   manager      → only their own workspace (assign, reassign, remove)
  *   sales_rep    → read only
  *   viewer       → read only
  *

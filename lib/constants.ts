@@ -328,6 +328,50 @@ export function temperatureColor(t: LeadTemperature): string {
   }
 }
 
+/**
+ * LEAD SCORING — PENDING.
+ *
+ * No code computes `score` or `temperature` yet: every lead is born with the
+ * placeholder values below (manual creation, website integration) and nothing
+ * updates them. Showing "50 · TIBIO" as if it were a quality reading was
+ * misleading, so while this flag is false the UI renders "—" / "Pendiente"
+ * and never sorts, averages or quotes the placeholder.
+ *
+ * The values are still written because the stored lead shape (types/index.ts
+ * and the `score`/`temperature` checks in firestore.rules) expects them.
+ *
+ * Turning this on requires a real scoring flow (provider or rules approved by
+ * the owner) that writes `score` and `temperature` for every lead.
+ */
+export const LEAD_SCORING_ENABLED = false
+
+/** Placeholder written at creation while scoring is pending. Not a real score. */
+export const PENDING_LEAD_SCORE = 50
+
+/** Placeholder written at creation while scoring is pending. Not a real reading. */
+export const PENDING_LEAD_TEMPERATURE: LeadTemperature = 'warm'
+
+/** What the UI shows for a score: the number only once scoring is real. */
+export function scoreDisplay(score: number): string {
+  return LEAD_SCORING_ENABLED ? String(score) : '—'
+}
+
+/**
+ * Order of the "Prioridades de hoy" work queue. With real scoring: highest
+ * score first. While scoring is pending every lead holds the same
+ * placeholder, so ordering by it was arbitrary — newest first instead
+ * (speed-to-lead), with the id as a stable tie-break.
+ */
+export function comparePriority(
+  a: { score: number; createdAt: string; id: string },
+  b: { score: number; createdAt: string; id: string },
+): number {
+  if (LEAD_SCORING_ENABLED && b.score !== a.score) return b.score - a.score
+  const byDate = (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0)
+  if (byDate !== 0) return byDate
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+}
+
 export function scoreColor(score: number): string {
   if (score >= 80) return 'var(--success)'
   if (score >= 55) return 'var(--warning)'

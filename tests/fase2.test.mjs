@@ -251,8 +251,12 @@ test("the bell writes receipts for a super admin and documents for a member", ()
   assert.match(menu, /if \(isSuperAdmin\) \{[\s\S]{0,400}markReadReceipts\(keys\)/)
   assert.match(menu, /await markAllNotificationsRead\(unread\)/)
   assert.doesNotMatch(menu, /isSuperAdmin[\s\S]{0,80}markNotificationRead/)
-  // Dedupe is switched by role.
-  assert.match(menu, /\{ byEvent: isSuperAdmin, readKeys: receipts \}/)
+  // Dedupe is switched by role. The switch moved into the gated helper
+  // (lib/notifications.ts → visibleNotifications); the menu feeds it the role
+  // and the receipts.
+  assert.match(menu, /visibleNotifications\(\{[\s\S]{0,200}isSuperAdmin,[\s\S]{0,80}readKeys: receipts,/)
+  const helper = readFileSync(join(root, "lib/notifications.ts"), "utf8")
+  assert.match(helper, /\{ byEvent: input\.isSuperAdmin, readKeys: input\.readKeys \}/)
   // The badge drops before the round trip and rolls back on failure.
   assert.match(menu, /setReceipts\(\(prev\) => new Set\(\[\.\.\.prev, \.\.\.keys\]\)\)/)
 })

@@ -323,6 +323,8 @@ export const t = {
     priorities: 'Prioridades de hoy',
     prioritiesDescription:
       'Cola de trabajo: prospectos abiertos con mayor puntaje, sin importar cuándo entraron ni el periodo seleccionado.',
+    prioritiesDescriptionPending:
+      'Cola de trabajo: prospectos abiertos, los más recientes primero. El puntaje aún no está activo.',
     prioritiesEmpty: 'No hay prospectos activos en este workspace todavía.',
     table: {
       rep: 'Responsable',
@@ -362,16 +364,20 @@ export const t = {
         `¡Hola ${first}! Gracias por tu interés desde ${campaign}. Me encantaría mostrarte cómo podemos ayudarte, ¿tienes 10 minutos hoy o mañana para una llamada rápida?`,
       objection: (first: string, value: string) =>
         `${first} probablemente es sensible al precio. Habla del resultado, no del costo: ancla la conversación en el valor de ${value} que está en juego y luego ofrece una opción de entrada. Pregúntale qué resultado haría que esto fuera un sí claro.`,
-      nextAction: (first: string, action: string, stage: string, score: number) =>
-        `Mejor siguiente paso para ${first}: ${action}. Está en la etapa "${stage}" con un puntaje de ${score}/100 — muévete rápido mientras la intención está alta.`,
+      nextAction: (first: string, action: string, stage: string, score: number | null) =>
+        score === null
+          ? `Mejor siguiente paso para ${first}: ${action}. Está en la etapa "${stage}".`
+          : `Mejor siguiente paso para ${first}: ${action}. Está en la etapa "${stage}" con un puntaje de ${score}/100 — muévete rápido mientras la intención está alta.`,
       summary: (
         first: string,
-        score: number,
+        score: number | null,
         campaign: string,
-        temperature: string,
+        temperature: string | null,
         action: string,
       ) =>
-        `${first} obtuvo ${score}/100 desde ${campaign}. Se ve ${temperature}. Yo haría esto: ${action}, y mencionaría el creativo con el que interactuó para mantener el contexto fresco.`,
+        score === null || temperature === null
+          ? `${first} llegó desde ${campaign || 'una fuente sin campaña'}. Siguiente paso: ${action}.`
+          : `${first} obtuvo ${score}/100 desde ${campaign}. Se ve ${temperature}. Yo haría esto: ${action}, y mencionaría el creativo con el que interactuó para mantener el contexto fresco.`,
     },
   },
 
@@ -536,6 +542,8 @@ export const t = {
     allSources: 'Todas las fuentes',
     allTemperatures: 'Todos los niveles',
     sortByScore: 'Mayor puntaje',
+    scorePending: 'Puntaje pendiente: el scoring aún no está activo',
+    temperaturePending: 'Pendiente',
     sortByValue: 'Mayor valor',
     sortByRecent: 'Más recientes',
     count: (shown: number, total: number) => `de ${total} prospectos`,
@@ -804,6 +812,7 @@ export const t = {
       winRateSub: 'del total de prospectos',
       avgScore: 'Puntaje promedio',
       avgScoreSub: 'índice de calidad',
+      avgScorePendingSub: 'scoring pendiente',
     },
   },
 
@@ -1079,6 +1088,7 @@ export const t = {
         assigned: 'Campaña asignada',
         assignedDescription: (campaign: string, workspace: string) => `${campaign} → ${workspace}`,
         assignError: 'No se pudo asignar la campaña',
+        ownedElsewhere: 'Esta campaña ya pertenece a otro workspace. Solo el super admin puede moverla.',
         removed: 'Asignación eliminada',
         empty: 'No hay campañas en la cuenta publicitaria seleccionada. Sincroniza Meta o elige otra cuenta.',
         emptyNoAccount: 'Selecciona una cuenta publicitaria y sincroniza para ver sus campañas.',
