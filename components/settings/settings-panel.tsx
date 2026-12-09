@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/field"
 import { UserAvatar } from "@/components/shared/user-avatar"
 import { SuperAdminTools } from "@/components/settings/super-admin-tools"
+import { SecuritySettings } from "@/components/settings/security-settings"
 import { useAuth } from "@/lib/firebase/auth-context"
 import { useCan, useWorkspace } from "@/lib/firebase/workspace-context"
 import { AVATAR_COLORS, createSuperAdminProfile, updateOwnProfile } from "@/lib/firebase/collections"
@@ -70,6 +71,7 @@ export function SettingsPanel() {
         {isSuperAdmin && <TabsTrigger value="super_admin">{t.superAdmin.tab}</TabsTrigger>}
         <TabsTrigger value="workspace">{t.settings.tabs.workspace}</TabsTrigger>
         <TabsTrigger value="profile">{t.settings.tabs.profile}</TabsTrigger>
+        <TabsTrigger value="security">{t.settings.tabs.security}</TabsTrigger>
         <TabsTrigger value="notifications">{t.settings.tabs.notifications}</TabsTrigger>
         <TabsTrigger value="billing">{t.settings.tabs.billing}</TabsTrigger>
       </TabsList>
@@ -101,6 +103,10 @@ export function SettingsPanel() {
           canReceiveNewLeadEmail={profile?.role === "client_admin" || profile?.role === "manager"}
           onSaved={refreshProfile}
         />
+      </TabsContent>
+
+      <TabsContent value="security">
+        <SecuritySettings />
       </TabsContent>
 
       <TabsContent value="notifications">
