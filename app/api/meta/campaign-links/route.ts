@@ -10,6 +10,7 @@ import {
 import {
   deleteCampaignLink,
   ensureLocalCampaign,
+  getCampaignLink,
   listCampaignLinks,
   upsertCampaignLink,
 } from "@/lib/meta/campaign-links"
@@ -120,7 +121,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "forbidden" }, { status: 403 })
   }
 
-  const link = await upsertCampaignLink(getAdminDb(), {
+  // The CURRENT owner must agree too. Every workspace syncs the same Meta
+  // ad account, so a campaign linked to another workspace shows up in this
+  // one as unassigned; checking only the target let one distributor take
+  // another's campaign (and its future leads). Moving a campaign between
+  // workspaces is a super admin decision; inside a workspace nothing changes.
+  const db = getAdminDb()
+  const existing = await getCampaignLink(db, metaCampaignId)
+  if (existing && existing.workspaceId !== workspaceId && !canManageCampaignLinks(auth.user, existing.workspaceId)) {
+    console.warn(
+      `[meta/campaign-links] denied takeover role=${auth.user.membership.role} target=${workspaceId}`,
+    )
+    return NextResponse.json({ error: "owned_by_other_workspace" }, { status: 409 })
+  }
+
+  const link = await upsertCampaignLink(db, {
     metaCampaignId,
     workspaceId,
     objective: body.objective,
