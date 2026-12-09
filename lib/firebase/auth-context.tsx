@@ -13,6 +13,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as fbSignOut,
@@ -20,6 +21,7 @@ import {
   type User,
 } from "firebase/auth"
 import { auth } from "./client"
+import { isContinueUrlError, resetOutcomeFor, type ResetOutcome } from "@/lib/auth/password-reset"
 
 interface AuthContextValue {
   user: User | null
@@ -28,6 +30,31 @@ interface AuthContextValue {
   signUp: (name: string, email: string, password: string) => Promise<void>
   signInWithGoogle: () => Promise<void>
   signOut: () => Promise<void>
+  /** Sends the reset link. "sent" also when the account does not exist (no enumeration). */
+  sendPasswordReset: (email: string) => Promise<ResetOutcome>
+}
+
+async function sendResetLink(email: string): Promise<ResetOutcome> {
+  const errorCode = (err: unknown) =>
+    typeof (err as { code?: unknown })?.code === "string" ? (err as { code: string }).code : "unknown"
+  try {
+    // After resetting, Firebase's page offers a button back to the login.
+    await sendPasswordResetEmail(auth, email, { url: `${window.location.origin}/login` })
+    return "sent"
+  } catch (err) {
+    const code = errorCode(err)
+    // The app's domain may not be in Firebase's authorized list for continue
+    // URLs: the link itself is still valid, so send it without the button.
+    if (isContinueUrlError(code)) {
+      try {
+        await sendPasswordResetEmail(auth, email)
+        return "sent"
+      } catch (retryErr) {
+        return resetOutcomeFor(errorCode(retryErr))
+      }
+    }
+    return resetOutcomeFor(code)
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
@@ -73,6 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       async signOut() {
         await fbSignOut(auth)
       },
+      sendPasswordReset: sendResetLink,
     }),
     [user, loading],
   )

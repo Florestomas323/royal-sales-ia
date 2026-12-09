@@ -1,5 +1,6 @@
 import { getAdminDb, getAdminProjectId, isAdminNotConfigured } from "./admin"
 import { verifyFirebaseIdToken } from "./verify-id-token"
+import { mfaSatisfied, parseMfaRequiredRoles } from "@/lib/auth/mfa"
 import type { Membership, UserRole } from "@/types"
 
 /**
@@ -17,6 +18,8 @@ export interface ServerUser {
   uid: string
   email: string | null
   membership: Membership
+  /** Second factor used to open this session ("totp"), or null. */
+  secondFactor?: string | null
 }
 
 export type AuthFailure = { ok: false; status: 401 | 403 | 503; error: string }
@@ -46,7 +49,7 @@ export async function authenticateRequest(request: Request): Promise<AuthResult>
     console.warn(`[server-auth] id token rejected: ${verified.reason}`)
     return { ok: false, status: 401, error: "invalid_token" }
   }
-  const { uid, email } = verified.token
+  const { uid, email, secondFactor } = verified.token
 
   let snap
   try {
@@ -66,7 +69,13 @@ export async function authenticateRequest(request: Request): Promise<AuthResult>
   if (membership.role !== "super_admin" && membership.status === "inactive") {
     return { ok: false, status: 403, error: "membership_inactive" }
   }
-  return { ok: true, user: { uid, email, membership } }
+  // MFA policy, off until MFA_REQUIRED_ROLES lists roles (e.g.
+  // "super_admin,client_admin"). Turn it on only after those people enrolled
+  // a second factor, or they lose access to every API route.
+  if (!mfaSatisfied(membership.role, secondFactor, parseMfaRequiredRoles(process.env.MFA_REQUIRED_ROLES))) {
+    return { ok: false, status: 403, error: "mfa_required" }
+  }
+  return { ok: true, user: { uid, email, membership, secondFactor } }
 }
 
 /**

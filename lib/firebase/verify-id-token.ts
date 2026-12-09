@@ -29,6 +29,11 @@ export interface VerifiedIdToken {
   uid: string
   email: string | null
   emailVerified: boolean
+  /**
+   * `firebase.sign_in_second_factor`: the factor id ("totp") when this
+   * session was opened WITH a second factor, otherwise null.
+   */
+  secondFactor: string | null
 }
 
 export type VerifyFailure =
@@ -61,6 +66,7 @@ interface JwtPayload {
   auth_time?: number
   email?: string
   email_verified?: boolean
+  firebase?: { sign_in_second_factor?: unknown }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -183,6 +189,10 @@ export async function verifyFirebaseIdToken(
       uid: payload.sub,
       email: typeof payload.email === "string" ? payload.email : null,
       emailVerified: payload.email_verified === true,
+      secondFactor:
+        typeof payload.firebase?.sign_in_second_factor === "string" && payload.firebase.sign_in_second_factor
+          ? payload.firebase.sign_in_second_factor
+          : null,
     },
   }
 }
