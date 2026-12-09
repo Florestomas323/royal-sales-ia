@@ -12,6 +12,7 @@ import { LeadTypeBadge } from "@/components/shared/lead-type-badge"
 import { LeadDetailSheet } from "@/components/leads/lead-detail-sheet"
 import { useLeads } from "@/lib/firebase/leads"
 import { isActiveLead, isOpen, leadTypeOf } from "@/lib/leads"
+import { comparePriority, LEAD_SCORING_ENABLED } from "@/lib/constants"
 import { t } from "@/lib/i18n"
 import type { Lead } from "@/types"
 
@@ -21,7 +22,7 @@ import type { Lead } from "@/types"
  * It answers "who should I work today", so it deliberately IGNORES the
  * dashboard's period filter: a lead created 40 days ago that still needs a
  * call belongs here. Only open leads (not won, not lost) are listed, ordered
- * by score. The card description states this so the number is never read as
+ * by `comparePriority` (score once scoring is real; newest first meanwhile). The card description states this so the number is never read as
  * "leads created today".
  */
 export function PriorityLeads() {
@@ -32,7 +33,7 @@ export function PriorityLeads() {
     // A lead in the trash is not a priority: it takes part in nothing.
     .filter(isActiveLead)
     .filter(isOpen)
-    .sort((a, b) => b.score - a.score)
+    .sort(comparePriority)
     .slice(0, 6)
 
   return (
@@ -43,7 +44,9 @@ export function PriorityLeads() {
             <Flame className="size-4 text-warning" />
             {t.overview.priorities}
           </CardTitle>
-          <CardDescription>{t.overview.prioritiesDescription}</CardDescription>
+          <CardDescription>
+            {LEAD_SCORING_ENABLED ? t.overview.prioritiesDescription : t.overview.prioritiesDescriptionPending}
+          </CardDescription>
         </div>
         <Button
           variant="ghost"
