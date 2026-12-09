@@ -1,4 +1,4 @@
-import { PIPELINES } from "@/lib/constants"
+import { PENDING_LEAD_SCORE, PENDING_LEAD_TEMPERATURE, PIPELINES } from "@/lib/constants"
 import { sameLeadIdentity } from "@/lib/lead-dedup"
 import { normalizePhone } from "@/lib/leads"
 import type { Attribution, Lead, LeadType, WebFormSubmission, WebsiteLeadPayload } from "@/types"
@@ -222,8 +222,9 @@ export function buildWebsiteLead(
     campaignId: "",
     campaignName: payload.utmCampaign ?? "",
     ...(webForm ? { webForm } : {}),
-    score: 50,
-    temperature: "warm",
+    // Placeholders: scoring is pending (see LEAD_SCORING_ENABLED).
+    score: PENDING_LEAD_SCORE,
+    temperature: PENDING_LEAD_TEMPERATURE,
     stage: PIPELINES[payload.type].initial,
     assignedToId: "",
     potentialValue: 0,
