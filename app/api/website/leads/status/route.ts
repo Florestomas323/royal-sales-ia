@@ -5,13 +5,17 @@ import { resolveByKey } from "@/lib/website/integration-store"
 import { allow } from "@/lib/website/rate-limit"
 import { keyLooksValid } from "@/lib/website-leads"
 import { STAGE_LABELS } from "@/lib/constants"
+import { checkExpectedWorkspace, EXPECTED_WORKSPACE_HEADER } from "@/lib/website/workspace-assertion"
 import {
   appointmentNotesFor,
   appointmentStatusFor,
   appointmentTypeFor,
   integrationAppointmentId,
+  integrationEventDocId,
+  isStaleEvent,
   nextStageFor,
   parseLeadStatus,
+  resolveEventId,
 } from "@/lib/website-lead-status"
 import type { Appointment, Lead, LeadType, WebFormSubmission } from "@/types"
 
@@ -30,7 +34,22 @@ export const runtime = "nodejs"
  * id, answers are merged by key and stage moves only happen from the stages
  * allowed in lib/website-lead-status.ts — a retry of the same report changes
  * nothing the second time.
+ *
+ * Stronger guarantees when the integration sends them (all optional, so older
+ * integrations keep working unchanged):
+ *  - `eventId` / `Idempotency-Key`: the result is recorded in
+ *    `integrationEvents/{hash(workspace, eventId)}` IN THE SAME TRANSACTION as
+ *    the writes; a replay returns that result with `replayed: true` and writes
+ *    nothing.
+ *  - `occurredAt`: per meeting, the last applied time is kept in
+ *    `integrationEventCursors/{appointmentId}`; an older report is ignored
+ *    (`ignored: "stale_event"`) so a late replay cannot undo newer state.
+ *  - `X-Expected-Workspace`: see lib/website/workspace-assertion.ts.
+ * Both collections are written only here with the Admin SDK; Firestore Rules
+ * keep them closed to every client through the catch-all deny.
  */
+const INTEGRATION_EVENTS = "integrationEvents"
+const INTEGRATION_EVENT_CURSORS = "integrationEventCursors"
 
 const json = (body: unknown, status = 200) => NextResponse.json(body, { status })
 
@@ -66,6 +85,12 @@ export async function POST(request: Request) {
     return json({ error: "validation", details: parsed.errors }, 400)
   }
   const p = parsed.payload
+  const idem = resolveEventId(p.eventId, request.headers.get("idempotency-key"))
+  if (!idem.ok) {
+    log("validation_failed", { fields: [`eventId:${idem.error}`], status: 400 })
+    return json({ error: idem.error }, 400)
+  }
+  const eventId = idem.eventId
 
   try {
     const integration = await resolveByKey(key)
@@ -74,11 +99,27 @@ export async function POST(request: Request) {
       return json({ error: "unauthorized" }, 401)
     }
     const workspaceId = integration.workspaceId
+    const assertion = checkExpectedWorkspace(request.headers.get(EXPECTED_WORKSPACE_HEADER), workspaceId)
+    if (!assertion.ok) {
+      // Never echo the key's real workspace: the caller learns only that it is not the one expected.
+      log(assertion.error, { workspaceId, event: p.event, status: assertion.status })
+      return json({ error: assertion.error }, assertion.status)
+    }
     const db = getAdminDb()
     const leads = db.collection("leads")
     const appointments = db.collection("appointments")
+    const ledgerRef = eventId ? db.collection(INTEGRATION_EVENTS).doc(integrationEventDocId(workspaceId, eventId)) : null
 
     const result = await db.runTransaction(async (tx) => {
+      // --- Idempotency ledger first: a replay of an applied event writes nothing.
+      if (ledgerRef) {
+        const prior = await tx.get(ledgerRef)
+        if (prior.exists) {
+          const stored = prior.data() as { workspaceId?: string; result?: Record<string, unknown> }
+          if (stored.workspaceId === workspaceId) return { replayed: true as const, ...(stored.result ?? {}) }
+        }
+      }
+
       // --- Find the prospect, always inside THIS workspace.
       let snap: DocumentSnapshot | null = null
       if (p.prospectId) {
@@ -104,9 +145,21 @@ export async function POST(request: Request) {
       const prevRef = p.previousRef ? appointments.doc(integrationAppointmentId(workspaceId, p.previousRef)) : null
       const apptSnap = apptRef ? await tx.get(apptRef) : null
       const prevSnap = prevRef ? await tx.get(prevRef) : null
+      const cursorRef = apptRef ? db.collection(INTEGRATION_EVENT_CURSORS).doc(apptRef.id) : null
+      const cursorSnap = cursorRef ? await tx.get(cursorRef) : null
+      const lastApplied = cursorSnap?.exists ? (cursorSnap.data() as { occurredAt?: string }).occurredAt : undefined
       const scheduled = await tx.get(
         appointments.where("workspaceId", "==", workspaceId).where("leadId", "==", leadRef.id).where("status", "==", "scheduled"),
       )
+
+      // --- An older report than the last one applied to this meeting changes nothing.
+      if (isStaleEvent(p.occurredAt, lastApplied)) {
+        const ignored = { leadId: leadRef.id, stage: lead.stage, stageMoved: false, appointmentId: null, ignored: "stale_event" }
+        if (ledgerRef && eventId) {
+          tx.set(ledgerRef, { workspaceId, eventId, event: p.event, leadId: leadRef.id, result: ignored, createdAt: now, createdAtServer: FieldValue.serverTimestamp() })
+        }
+        return ignored
+      }
 
       // --- The integration's own meeting.
       const status = appointmentStatusFor(p.event)
@@ -176,7 +229,14 @@ export async function POST(request: Request) {
           payload: { from: lead.stage, to, fromLabel: STAGE_LABELS[lead.stage], toLabel: STAGE_LABELS[to] },
         })
       }
-      return { leadId: leadRef.id, stage: to ?? lead.stage, stageMoved: Boolean(to && to !== lead.stage), appointmentId }
+      const applied = { leadId: leadRef.id, stage: to ?? lead.stage, stageMoved: Boolean(to && to !== lead.stage), appointmentId }
+      if (cursorRef && appointmentId && p.occurredAt) {
+        tx.set(cursorRef, { workspaceId, appointmentId, occurredAt: p.occurredAt, eventId: eventId ?? null, updatedAt: now })
+      }
+      if (ledgerRef && eventId) {
+        tx.set(ledgerRef, { workspaceId, eventId, event: p.event, leadId: leadRef.id, result: applied, createdAt: now, createdAtServer: FieldValue.serverTimestamp() })
+      }
+      return applied
     })
 
     if ("error" in result && result.error) {
@@ -185,8 +245,18 @@ export async function POST(request: Request) {
       log(code, { workspaceId, event: p.event, status: http })
       return json({ error: code }, http)
     }
-    log("ok", { workspaceId, event: p.event, prospectId: result.leadId, stageMoved: result.stageMoved, status: 200 })
-    return json({ success: true, ok: true, prospectId: result.leadId, stage: result.stage, stageMoved: result.stageMoved, appointmentId: result.appointmentId })
+    const r = result as { leadId: string; stage: string; stageMoved: boolean; appointmentId: string | null; replayed?: true; ignored?: string }
+    log(r.replayed ? "replayed" : r.ignored ? "ignored" : "ok", { workspaceId, event: p.event, prospectId: r.leadId, stageMoved: Boolean(r.stageMoved) && !r.replayed, ignored: r.ignored ?? null, status: 200 })
+    return json({
+      success: true,
+      ok: true,
+      prospectId: r.leadId,
+      stage: r.stage,
+      stageMoved: Boolean(r.stageMoved) && !r.replayed,
+      appointmentId: r.appointmentId ?? null,
+      ...(r.replayed ? { replayed: true } : {}),
+      ...(r.ignored ? { ignored: r.ignored } : {}),
+    })
   } catch (err) {
     if (isAdminNotConfigured(err)) {
       log("server_not_configured", { status: 503 })
