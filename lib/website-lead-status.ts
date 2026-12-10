@@ -48,6 +48,49 @@ export interface LeadStatusPayload {
   answers?: Record<string, string>
   gift?: string
   schedulePreference?: string
+  /**
+   * Idempotency key chosen by the integration (same value on every retry of
+   * the same report). Optional for backwards compatibility.
+   */
+  eventId?: string
+  /** When the integration observed the event (ISO). Used to ignore stale replays. */
+  occurredAt?: string
+}
+
+/** Shape of an integration's idempotency key (body `eventId` or `Idempotency-Key` header). */
+export const EVENT_ID_RE = /^[A-Za-z0-9_-]{8,120}$/
+
+/**
+ * Body `eventId` and header `Idempotency-Key` must agree when both are sent;
+ * either one alone is enough. Returns the key to use, null for none, or an
+ * error when they disagree or the header is malformed.
+ */
+export function resolveEventId(
+  bodyEventId: string | undefined,
+  headerValue: string | null | undefined,
+): { ok: true; eventId: string | null } | { ok: false; error: "invalid_idempotency_key" | "idempotency_key_mismatch" } {
+  const header = (headerValue ?? "").trim()
+  if (header && !EVENT_ID_RE.test(header)) return { ok: false, error: "invalid_idempotency_key" }
+  if (header && bodyEventId && header !== bodyEventId) return { ok: false, error: "idempotency_key_mismatch" }
+  return { ok: true, eventId: bodyEventId || header || null }
+}
+
+/** Ledger document id for one integration event: per workspace, never guessable across tenants. */
+export function integrationEventDocId(workspaceId: string, eventId: string): string {
+  return createHash("sha256").update(`evt|${workspaceId}|${eventId}`, "utf8").digest("hex").slice(0, 40)
+}
+
+/**
+ * True when `incoming` happened strictly before the last event already applied
+ * to the same meeting — a replay out of order that must not undo newer state
+ * (e.g. an old "scheduled" arriving after "cancelled"). Missing dates never
+ * count as stale: without them we keep the previous behaviour.
+ */
+export function isStaleEvent(incoming: string | undefined, lastApplied: string | undefined): boolean {
+  if (!incoming || !lastApplied) return false
+  const a = Date.parse(incoming)
+  const b = Date.parse(lastApplied)
+  return Number.isFinite(a) && Number.isFinite(b) && a < b
 }
 
 export interface StatusValidationError {
@@ -153,6 +196,10 @@ export function parseLeadStatus(body: unknown):
   if (gift === null) errors.push({ field: "gift", reason: "too_long" })
   const schedulePreference = str(b.schedulePreference, MAX.schedule)
   if (schedulePreference === null) errors.push({ field: "schedulePreference", reason: "too_long" })
+  const eventId = str(b.eventId, 120)
+  if (eventId === null || (eventId && !EVENT_ID_RE.test(eventId))) errors.push({ field: "eventId", reason: "invalid" })
+  const occurredAtRaw = str(b.occurredAt, 64)
+  if (occurredAtRaw === null || (occurredAtRaw && !isIsoDate(occurredAtRaw))) errors.push({ field: "occurredAt", reason: "invalid" })
 
   let answers: Record<string, string> | undefined
   if (b.answers && typeof b.answers === "object" && !Array.isArray(b.answers)) {
@@ -176,6 +223,8 @@ export function parseLeadStatus(body: unknown):
       ...(answers ? { answers } : {}),
       ...(gift ? { gift } : {}),
       ...(schedulePreference ? { schedulePreference } : {}),
+      ...(eventId ? { eventId } : {}),
+      ...(occurredAtRaw ? { occurredAt: new Date(occurredAtRaw).toISOString() } : {}),
     },
   }
 }
