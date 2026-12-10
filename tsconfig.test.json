@@ -45,6 +45,9 @@
     "app/api/leads/route.ts",
     "app/(app)/layout.tsx",
     "components/shell/top-bar.tsx",
-    "components/shell/workspace-scope.tsx"
+    "components/shell/workspace-scope.tsx",
+    "lib/website/workspace-assertion.ts",
+    "app/api/website/leads/status/route.ts",
+    "app/api/website/leads/route.ts"
   ]
 }

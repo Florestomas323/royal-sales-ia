@@ -286,3 +286,14 @@ Los secretos de estas integraciones **nunca** van en el frontend ni en variables
 - Guard de rutas del lado cliente (limitación del SDK web). Las Security Rules son la salvaguarda real.
 - Bootstrap del primer `super_admin` es manual en la consola (documentado en `MULTITENANT.md`). Cuando exista backend (Admin SDK) conviene moverlo a custom claims.
 - Overview, Analytics, Integrations y Settings siguen leyendo de `lib/mock-data`.
+
+### Integración Royal Cita IA (bot de WhatsApp en Railway) — contrato de aislamiento
+
+Royal Cita IA es un servicio independiente; Royal Sales IA es el centro de control. Se comunican solo por `POST /api/website/leads` y `POST /api/website/leads/status`, con la clave de integración del workspace (`websiteIntegrations/{wsId}`, guardada como hash).
+
+- **El tenant lo decide solo la clave.** El cuerpo nunca elige workspace (`workspaceId` en el body se ignora).
+- **Confirmación opcional del workspace:** cabecera `X-Expected-Workspace: <wsId>`. Si no coincide con el de la clave → `409 workspace_mismatch` y no se escribe nada (`lib/website/workspace-assertion.ts`). Sin la cabecera, comportamiento anterior.
+- **Idempotencia de estados:** `eventId` en el cuerpo y/o `Idempotency-Key` (deben coincidir). El resultado se guarda en `integrationEvents/{sha256(evt|ws|eventId)}` en la misma transacción que las escrituras; un reenvío responde `replayed: true` sin escribir.
+- **Eventos fuera de orden:** `occurredAt` por cita en `integrationEventCursors/{appointmentId}`; un evento anterior al último aplicado responde `ignored: "stale_event"` sin tocar la cita.
+- **Altas idempotentes:** `/api/website/leads` ya deduplica por `webForm.externalId` (`wa:<jid>`) dentro del workspace, en transacción (`lib/lead-dedup-server.ts`).
+- **Colecciones nuevas** (`integrationEvents`, `integrationEventCursors`): solo Admin SDK; las Reglas las cierran con el `match /{document=**}` final. No requieren índices ni cambios en `firestore.rules`.
