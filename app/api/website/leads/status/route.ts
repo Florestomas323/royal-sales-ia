@@ -152,17 +152,27 @@ export async function POST(request: Request) {
         appointments.where("workspaceId", "==", workspaceId).where("leadId", "==", leadRef.id).where("status", "==", "scheduled"),
       )
 
-      // --- An older report than the last one applied to this meeting changes nothing.
-      if (isStaleEvent(p.occurredAt, lastApplied)) {
-        const ignored = { leadId: leadRef.id, stage: lead.stage, stageMoved: false, appointmentId: null, ignored: "stale_event" }
+      // --- Reports that must change nothing. They are still recorded in the ledger, so a retry of
+      // the same eventId answers the same way.
+      const ignore = (reason: "stale_event" | "appointment_cancelled") => {
+        const ignored = { leadId: leadRef.id, stage: lead.stage, stageMoved: false, appointmentId: null, ignored: reason }
         if (ledgerRef && eventId) {
           tx.set(ledgerRef, { workspaceId, eventId, event: p.event, leadId: leadRef.id, result: ignored, createdAt: now, createdAtServer: FieldValue.serverTimestamp() })
         }
         return ignored
       }
+      // An older report than the last one applied to this meeting.
+      if (isStaleEvent(p.occurredAt, lastApplied)) return ignore("stale_event")
 
       // --- The integration's own meeting.
       const status = appointmentStatusFor(p.event)
+      // A cancelled meeting is final for the integration: a late "scheduled/confirmed" (a replay,
+      // an old bot without occurredAt, or a client confirming one that a person cancelled here)
+      // never brings it back. A new meeting always arrives with a new ref.
+      const current = apptSnap?.exists ? (apptSnap.data() as Appointment) : null
+      if (current && current.createdBy === ACTOR_ID && current.status === "cancelled" && status === "scheduled") {
+        return ignore("appointment_cancelled")
+      }
       let appointmentId: string | null = null
       if (apptRef && p.appointment && status) {
         const a = p.appointment
