@@ -1,0 +1,225 @@
+{
+  "_nota": "Generado por test/contrato-royal-sales.test.js. Datos ficticios de Royal QA Alpha. Copia idéntica en royal-sales-ia/tests/fixtures/cita-ia-contract.json",
+  "solicitudes": [
+    {
+      "ruta": "/api/website/leads",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Integration-Key": "rsw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+        "Idempotency-Key": "<eventId>",
+        "X-Expected-Workspace": "wsQaAlpha0001"
+      },
+      "body": {
+        "name": "Prospecto QA Alpha",
+        "phone": "+15550101001",
+        "type": "sales",
+        "form": "whatsapp-bot",
+        "externalId": "wa:15550101001@s.whatsapp.net",
+        "utmSource": "facebook",
+        "utmMedium": "whatsapp",
+        "utmCampaign": "QAALPHA Cocina",
+        "adName": "QAALPHA Cocina",
+        "adId": "120000000000001",
+        "adUrl": "https://fb.me/qaalpha",
+        "city": "Dallas",
+        "state": "TX",
+        "zip": "75201",
+        "answers": {
+          "canal": "WhatsApp (Sofía)",
+          "zona": "QA Alpha (Texas)",
+          "ciudad": "Dallas",
+          "estado": "Texas",
+          "codigo_postal": "75201",
+          "origen": "anuncio"
+        }
+      }
+    },
+    {
+      "ruta": "/api/website/leads/status",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Integration-Key": "rsw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+        "Idempotency-Key": "<eventId>",
+        "X-Expected-Workspace": "wsQaAlpha0001"
+      },
+      "body": {
+        "externalId": "wa:15550101001@s.whatsapp.net",
+        "prospectId": "LQA1",
+        "eventId": "<eventId>",
+        "occurredAt": "<occurredAt>",
+        "event": "progress",
+        "answers": {
+          "canal": "WhatsApp (Sofía)",
+          "zona": "QA Alpha (Texas)",
+          "ciudad": "Dallas",
+          "estado": "Texas",
+          "codigo_postal": "75201",
+          "origen": "anuncio"
+        }
+      }
+    },
+    {
+      "ruta": "/api/website/leads/status",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Integration-Key": "rsw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+        "Idempotency-Key": "<eventId>",
+        "X-Expected-Workspace": "wsQaAlpha0001"
+      },
+      "body": {
+        "externalId": "wa:15550101001@s.whatsapp.net",
+        "prospectId": "LQA1",
+        "eventId": "<eventId>",
+        "occurredAt": "<occurredAt>",
+        "event": "appointment_scheduled",
+        "answers": {
+          "canal": "WhatsApp (Sofía)",
+          "zona": "QA Alpha (Texas)",
+          "ciudad": "Dallas",
+          "estado": "Texas",
+          "codigo_postal": "75201",
+          "origen": "anuncio"
+        },
+        "appointment": {
+          "ref": "c1765400000000aa11bb22",
+          "scheduledAt": "2026-12-20T18:00:00.000Z",
+          "durationMinutes": 40,
+          "mode": "video",
+          "notes": "Agendada por Sofía (WhatsApp): sáb 20 dic, 12:00 p. m.\nModalidad: Google Meet — https://meet.google.com/qaa-qaaa-qaa\nAtiende: Asesor QA"
+        },
+        "schedulePreference": "Cita (Google Meet): sáb 20 dic, 12:00 p. m."
+      }
+    },
+    {
+      "ruta": "/api/website/leads/status",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Integration-Key": "rsw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+        "Idempotency-Key": "<eventId>",
+        "X-Expected-Workspace": "wsQaAlpha0001"
+      },
+      "body": {
+        "externalId": "wa:15550101001@s.whatsapp.net",
+        "prospectId": "LQA1",
+        "eventId": "<eventId>",
+        "occurredAt": "<occurredAt>",
+        "event": "appointment_confirmed",
+        "answers": {
+          "canal": "WhatsApp (Sofía)",
+          "zona": "QA Alpha (Texas)",
+          "ciudad": "Dallas",
+          "estado": "Texas",
+          "codigo_postal": "75201",
+          "origen": "anuncio"
+        },
+        "appointment": {
+          "ref": "c1765400000000aa11bb22",
+          "scheduledAt": "2026-12-20T18:00:00.000Z",
+          "durationMinutes": 40,
+          "mode": "video",
+          "notes": "Agendada por Sofía (WhatsApp): sáb 20 dic, 12:00 p. m.\nModalidad: Google Meet — https://meet.google.com/qaa-qaaa-qaa\nAtiende: Asesor QA"
+        }
+      }
+    },
+    {
+      "ruta": "/api/website/leads/status",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Integration-Key": "rsw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+        "Idempotency-Key": "<eventId>",
+        "X-Expected-Workspace": "wsQaAlpha0001"
+      },
+      "body": {
+        "externalId": "wa:15550101001@s.whatsapp.net",
+        "prospectId": "LQA1",
+        "eventId": "<eventId>",
+        "occurredAt": "<occurredAt>",
+        "event": "appointment_rescheduled",
+        "answers": {
+          "canal": "WhatsApp (Sofía)",
+          "zona": "QA Alpha (Texas)",
+          "ciudad": "Dallas",
+          "estado": "Texas",
+          "codigo_postal": "75201",
+          "origen": "anuncio"
+        },
+        "appointment": {
+          "ref": "c1765500000000cc33dd44",
+          "scheduledAt": "2026-12-21T19:00:00.000Z",
+          "durationMinutes": 40,
+          "mode": "in_person",
+          "location": {
+            "addressLine1": "100 QA St, Dallas, TX 75201",
+            "city": "Dallas",
+            "state": "TX",
+            "postalCode": "75201"
+          },
+          "notes": "Agendada por Sofía (WhatsApp): dom 21 dic, 1:00 p. m.\nModalidad: Presencial\nDirección: 100 QA St, Dallas, TX 75201\nAtiende: Asesor QA"
+        },
+        "previousRef": "c1765400000000aa11bb22",
+        "schedulePreference": "Cita (presencial): dom 21 dic, 1:00 p. m."
+      }
+    },
+    {
+      "ruta": "/api/website/leads/status",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Integration-Key": "rsw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+        "Idempotency-Key": "<eventId>",
+        "X-Expected-Workspace": "wsQaAlpha0001"
+      },
+      "body": {
+        "externalId": "wa:15550101001@s.whatsapp.net",
+        "prospectId": "LQA1",
+        "eventId": "<eventId>",
+        "occurredAt": "<occurredAt>",
+        "event": "appointment_cancelled",
+        "answers": {
+          "canal": "WhatsApp (Sofía)",
+          "zona": "QA Alpha (Texas)",
+          "ciudad": "Dallas",
+          "estado": "Texas",
+          "codigo_postal": "75201",
+          "origen": "anuncio"
+        },
+        "appointment": {
+          "ref": "c1765500000000cc33dd44",
+          "scheduledAt": "2026-12-21T19:00:00.000Z",
+          "durationMinutes": 40,
+          "mode": "in_person",
+          "location": {
+            "addressLine1": "100 QA St, Dallas, TX 75201",
+            "city": "Dallas",
+            "state": "TX",
+            "postalCode": "75201"
+          },
+          "notes": "Agendada por Sofía (WhatsApp): dom 21 dic, 1:00 p. m.\nModalidad: Presencial\nDirección: 100 QA St, Dallas, TX 75201\nAtiende: Asesor QA"
+        }
+      }
+    },
+    {
+      "ruta": "/api/website/leads/status",
+      "headers": {
+        "Content-Type": "application/json",
+        "X-Integration-Key": "rsw_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1",
+        "Idempotency-Key": "<eventId>",
+        "X-Expected-Workspace": "wsQaAlpha0001"
+      },
+      "body": {
+        "externalId": "wa:15550101001@s.whatsapp.net",
+        "prospectId": "LQA1",
+        "eventId": "<eventId>",
+        "occurredAt": "<occurredAt>",
+        "event": "not_interested",
+        "answers": {
+          "canal": "WhatsApp (Sofía)",
+          "zona": "QA Alpha (Texas)",
+          "ciudad": "Dallas",
+          "estado": "Texas",
+          "codigo_postal": "75201",
+          "origen": "anuncio"
+        }
+      }
+    }
+  ]
+}
