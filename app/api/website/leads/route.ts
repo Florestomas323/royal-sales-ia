@@ -5,6 +5,7 @@ import { allow } from "@/lib/website/rate-limit"
 import { buildWebsiteLead, keyLooksValid, parseWebsiteLead } from "@/lib/website-leads"
 import { createOrReuseLeadAtomic, leadOutcomeOf } from "@/lib/lead-dedup-server"
 import { notifyNewLeadServer } from "@/lib/notifications/server"
+import { checkExpectedWorkspace, EXPECTED_WORKSPACE_HEADER } from "@/lib/website/workspace-assertion"
 
 /** Where the email's "Ver prospecto" points. Configurable; falls back to this deployment. */
 function appUrlFrom(request: Request): string {
@@ -124,6 +125,14 @@ export async function POST(request: Request) {
         status: 401,
       })
       return json({ error: "unauthorized" }, 401)
+    }
+    // Optional second check (Royal Cita IA): the caller says which workspace it
+    // believes this key belongs to. A key in the wrong slot is refused here,
+    // before any write. Without the header nothing changes.
+    const assertion = checkExpectedWorkspace(request.headers.get(EXPECTED_WORKSPACE_HEADER), integration.workspaceId)
+    if (!assertion.ok) {
+      log(assertion.error, { workspaceId: integration.workspaceId, status: assertion.status })
+      return json({ error: assertion.error }, assertion.status)
     }
     log("auth_ok", {
       workspaceId: integration.workspaceId,
