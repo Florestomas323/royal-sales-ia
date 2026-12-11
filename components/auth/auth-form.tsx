@@ -19,6 +19,8 @@ import { checkInvitation } from "@/lib/firebase/invitations"
 import { answerMfaChallenge, mfaChallengeFrom, type MfaChallenge } from "@/lib/firebase/mfa-client"
 import { cooldownSecondsLeft } from "@/lib/auth/password-reset"
 import { mfaErrorKind, normalizeTotpCode } from "@/lib/auth/mfa"
+import { countsAsFailedAttempt, lockMinutesLeft, type AttemptStatus } from "@/lib/auth/login-attempts"
+import { checkLoginLock, reportLoginFailure, reportLoginSuccess } from "@/lib/firebase/login-attempts"
 import { t } from "@/lib/i18n"
 
 /**
@@ -30,6 +32,12 @@ import { t } from "@/lib/i18n"
  *   "reset"    → password recovery: always the same neutral answer, whether or
  *                not the email has an account (no enumeration).
  *   "mfa"      → second step when the account has TOTP enrolled.
+ *
+ * Email + password sign-in has a fixed limit: 5 wrong attempts with the same
+ * email lock it for 15 minutes (counted on the server, see
+ * app/api/auth/login-attempts). Google, activation and recovery are not
+ * affected, so "¿Olvidaste tu contraseña?" keeps working during a lock, and
+ * completing the reset lifts the lock and resets the count at once.
  *
  * The security boundary is NOT this screen: a Firebase Auth account grants no
  * data access by itself. Reading anything requires `memberships/{uid}`, which
@@ -43,6 +51,7 @@ function friendlyError(code: string): string {
     case "auth/invalid-email":
       return e.invalidEmail
     case "auth/invalid-credential":
+    case "auth/invalid-login-credentials":
     case "auth/wrong-password":
     case "auth/user-not-found":
       return e.invalidCredential
@@ -70,6 +79,12 @@ function friendlyError(code: string): string {
   }
 }
 
+/** Message for a locked email. */
+function lockedMessage(status: Extract<AttemptStatus, { locked: true }>): string {
+  const e = t.auth.errors
+  return `${e.accountLocked(lockMinutesLeft(status.retryAfterMs))} ${e.lockedResetHint}`
+}
+
 function GoogleMark() {
   return (
     <svg viewBox="0 0 48 48" aria-hidden="true" className="size-4" data-icon="inline-start">
@@ -94,7 +109,7 @@ function GoogleMark() {
 }
 
 export function AuthForm() {
-  const { signIn, signUp, signInWithGoogle, sendPasswordReset } = useAuth()
+  const { signIn, signUp, signInWithGoogle, signOut, sendPasswordReset } = useAuth()
   const router = useRouter()
 
   const [mode, setMode] = useState<Mode>("signin")
@@ -110,6 +125,8 @@ export function AuthForm() {
   /** Pending second step after a correct password / Google sign-in. */
   const [challenge, setChallenge] = useState<MfaChallenge | null>(null)
   const [mfaCode, setMfaCode] = useState("")
+  /** The pending second step came from email + password (not Google). */
+  const [mfaFromPassword, setMfaFromPassword] = useState(false)
   /** When the last reset link was requested, for the resend cooldown. */
   const [lastResetAt, setLastResetAt] = useState<number | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -134,10 +151,24 @@ export function AuthForm() {
     setPassword("")
     setChallenge(null)
     setMfaCode("")
+    setMfaFromPassword(false)
+  }
+
+  /**
+   * After a correct email + password (and second factor, if any): resets the
+   * failed-attempt count. If the server says the email is locked (a lock set
+   * meanwhile), the session is closed again. Returns true when it was locked.
+   */
+  async function lockedAfterPasswordSignIn(): Promise<boolean> {
+    const gate = await reportLoginSuccess()
+    if (!gate?.locked) return false
+    await signOut().catch(() => undefined)
+    setError(lockedMessage(gate))
+    return true
   }
 
   /** A correct first factor on an account with MFA: ask for the code. */
-  function startMfaStep(err: unknown): boolean {
+  function startMfaStep(err: unknown, fromPassword: boolean): boolean {
     const next = mfaChallengeFrom(err)
     if (!next) return false
     if (!next.totpHint) {
@@ -145,6 +176,7 @@ export function AuthForm() {
     } else {
       setChallenge(next)
       setMfaCode("")
+      setMfaFromPassword(fromPassword)
       setMode("mfa")
       setError(null)
       setNotice(null)
@@ -189,12 +221,20 @@ export function AuthForm() {
     setSubmitting(true)
     try {
       await answerMfaChallenge(challenge, code)
+      if (mfaFromPassword && (await lockedAfterPasswordSignIn())) {
+        setChallenge(null)
+        setMfaFromPassword(false)
+        setMode("signin")
+        setSubmitting(false)
+        return
+      }
       router.replace("/")
     } catch (err) {
       const kind = mfaErrorKind((err as { code?: string } | null)?.code)
       setError(t.auth.mfaErrors[kind])
       if (kind === "session_expired") {
         setChallenge(null)
+        setMfaFromPassword(false)
         setMode("signin")
       }
       setSubmitting(false)
@@ -228,7 +268,7 @@ export function AuthForm() {
       await signInWithGoogle()
       router.replace("/")
     } catch (err) {
-      if (startMfaStep(err)) {
+      if (startMfaStep(err, false)) {
         setGoogleLoading(false)
         return
       }
@@ -255,15 +295,35 @@ export function AuthForm() {
         }
         await signUp(name.trim(), email.trim(), password)
       } else {
+        // Checked BEFORE trying: while locked, not even the right password is sent.
+        const lock = await checkLoginLock(email)
+        if (lock?.locked) {
+          setError(lockedMessage(lock))
+          setSubmitting(false)
+          return
+        }
         await signIn(email.trim(), password)
+        if (await lockedAfterPasswordSignIn()) {
+          setSubmitting(false)
+          return
+        }
       }
       router.replace("/")
     } catch (err) {
-      if (startMfaStep(err)) {
+      if (startMfaStep(err, !isActivate)) {
         setSubmitting(false)
         return
       }
-      if (err instanceof FirebaseError) {
+      if (!isActivate && err instanceof FirebaseError && countsAsFailedAttempt(err.code)) {
+        const status = await reportLoginFailure(email)
+        if (status?.locked) {
+          setError(lockedMessage(status))
+        } else if (status) {
+          setError(`${friendlyError(err.code)} ${t.auth.errors.attemptsLeft(status.remaining)}`)
+        } else {
+          setError(friendlyError(err.code))
+        }
+      } else if (err instanceof FirebaseError) {
         setError(friendlyError(err.code))
       } else {
         setError(t.auth.errors.generic)
