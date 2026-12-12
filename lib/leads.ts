@@ -393,6 +393,38 @@ export function closedFieldsFor(
   return {}
 }
 
+export interface LeadTypeChange extends ClosedFields {
+  leadType: LeadType
+  stage: PipelineStage
+}
+
+/**
+ * Fields to write when a lead changes type (Ventas ↔ Reclutamiento).
+ *
+ * The stage always resets to the new pipeline's initial stage, so the lead
+ * stops being won and must hold no closing data afterwards. But a closing
+ * field is only written when it currently HOLDS a value: writing
+ * `closedValue: null` onto a lead that never had the field adds a key, the
+ * Rules count that as a change of closing data, and a change of closing data
+ * outside a real won transition is refused (QA 2026-12-11, caso E05). Leaving
+ * an absent field absent already satisfies "no closing data".
+ *
+ * If the lead was won and holds closing data, both are cleared in the same
+ * write — the same thing `closedFieldsFor` does when a lead leaves its won
+ * stage. If `lead` is stale and the document gained closing data meanwhile,
+ * the Rules refuse the write (a lead outside its won stage may hold none), so
+ * a stale snapshot can never leave closing data behind.
+ */
+export function leadTypeChangeFields(
+  lead: Pick<Lead, "closedValue" | "closedAt">,
+  leadType: LeadType,
+): LeadTypeChange {
+  const out: LeadTypeChange = { leadType, stage: PIPELINES[leadType].initial }
+  if (lead.closedValue != null) out.closedValue = null
+  if (lead.closedAt != null) out.closedAt = null
+  return out
+}
+
 /** A confirmed amount must be a real, positive number. */
 export function isValidClosedValue(value: unknown): value is number {
   return typeof value === "number" && Number.isFinite(value) && value > 0

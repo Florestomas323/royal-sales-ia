@@ -185,28 +185,32 @@ test("the profile must stay in the same workspace", () => {
 })
 
 test("seat limits are 2 per role and building a ledger from scratch is super admin only", () => {
-  const limits = ruleFunction(RULES, "seatLimitsRespected")
+  // Limits: part of the per-person ledger check (QA 2026-12-11, D11).
+  const person = ruleFunction(RULES, "seatChangeOfPerson")
   const seats = (n) => ({ client_admin: Array(n).fill("x"), manager: [], sales_rep: [] })
-  const check = (s) => evaluate(limits, { vars: {}, fns: { seatsAfter: () => s } })
+  const check = (s) => evaluate(person, {
+    vars: { ops: [{ kind: "add", role: "client_admin", userId: "x" }], sb: seats(0), sa: s, u: "x",
+            p: { workspaceId: "ws-A" }, declared: ["client_admin"], wsId: "ws-A" },
+    fns: { seatOpIsHonest: () => true, roleListOnlyChangedByOps: () => true },
+  })
   assert.equal(check(seats(2)), true)
   assert.equal(check(seats(3)), false)
 
+  // A workspace without a ledger: the admin's seat branch refuses it…
   const ledger = ruleFunction(RULES, "seatLedgerWriteIsValid")
-  const run = (hadLedger, superAdmin) =>
+  const run = (hadLedger) =>
     evaluate(ledger, {
-      vars: {},
-      fns: {
-        validSeatsShape: () => true,
-        seatOpsAreHonest: () => true,
-        hadLedger: () => hadLedger,
-        seatLimitsRespected: () => true,
-        roleListOnlyChangedByOps: () => true,
-        isSuperAdmin: () => superAdmin,
+      vars: {
+        resource: { data: hadLedger ? { seats: seats(1) } : {} },
+        request: { resource: { data: { seats: seats(1), seatOps: [] } } },
       },
+      fns: { validSeatsShape: () => true, seatChangeIsValid: () => true },
     })
-  assert.equal(run(false, false), false, "a workspace admin must not initialise a ledger")
-  assert.equal(run(false, true), true, "the super admin repair tool may")
-  assert.equal(run(true, false), true, "normal seat moves stay available to admins")
+  assert.equal(run(false), false, "a workspace admin must not initialise a ledger")
+  assert.equal(run(true), true, "normal seat moves stay available to admins")
+  // …and the super admin's repair tool is served by the first branch.
+  const wsBlock = RULES.slice(RULES.indexOf("match /workspaces/{wsId}"), RULES.indexOf("match /memberships/{uid}"))
+  assert.match(wsBlock, /allow update: if isSuperAdmin\(\)\s*\n\s*\|\|/, "the super admin repair tool may")
 })
 
 /* --------------------------------------------------------- notifications */

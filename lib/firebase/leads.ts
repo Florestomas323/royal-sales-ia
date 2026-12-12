@@ -16,11 +16,12 @@ import {
 } from "firebase/firestore"
 import { auth, db } from "./client"
 import { useWorkspace } from "./workspace-context"
-import { PIPELINES, PLATFORMS } from "@/lib/constants"
+import { PLATFORMS } from "@/lib/constants"
 import {
   closedFieldsFor,
   isStageOf,
   isValidClosedValue,
+  leadTypeChangeFields,
   leadTypeOf,
   normalizePhone,
   requiresClosedValue,
@@ -137,17 +138,18 @@ export async function updateLeadStage(
 /**
  * Change the lead type. The stage is reset to the initial stage of the new
  * pipeline so the lead never carries a stage of the other pipeline.
+ *
+ * The lead is no longer won afterwards, so closing data must not survive —
+ * but only fields that actually hold a value are cleared. Writing
+ * `closedValue: null` / `closedAt: null` onto a lead that never had them is a
+ * change of closing data outside a won transition, which the Rules refuse
+ * (QA 2026-12-11, caso E05). See `leadTypeChangeFields`.
  */
-export async function updateLeadType(id: string, leadType: LeadType) {
-  // The stage resets to the new pipeline's initial one, so the lead is no
-  // longer won: closing data must be cleared in the same write (Rules enforce
-  // that a lead outside its won stage holds none).
-  await updateDoc(doc(leadsCol, id), {
-    leadType,
-    stage: PIPELINES[leadType].initial,
-    closedValue: null,
-    closedAt: null,
-  })
+export async function updateLeadType(
+  lead: Pick<Lead, "id" | "closedValue" | "closedAt">,
+  leadType: LeadType,
+) {
+  await updateDoc(doc(leadsCol, lead.id), { ...leadTypeChangeFields(lead, leadType) })
 }
 
 /**

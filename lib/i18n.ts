@@ -285,6 +285,11 @@ export const t = {
       emailInUse: 'Ya existe una cuenta con este correo. Inicia sesión.',
       weakPassword: 'La contraseña debe tener al menos 6 caracteres.',
       tooManyRequests: 'Demasiados intentos. Espera un momento e inténtalo de nuevo.',
+      attemptsLeft: (remaining: number) =>
+        remaining === 1 ? 'Te queda 1 intento.' : `Te quedan ${remaining} intentos.`,
+      accountLocked: (minutes: number) =>
+        `Cuenta bloqueada por demasiados intentos. Inténtalo de nuevo en ${minutes} ${minutes === 1 ? 'minuto' : 'minutos'}.`,
+      lockedResetHint: 'Si restableces tu contraseña, el bloqueo se quita enseguida.',
       operationNotAllowed:
         'El acceso con correo y contraseña aún no está habilitado en Firebase. Actívalo en Authentication → Sign-in method.',
       configurationNotFound:

@@ -191,143 +191,118 @@ service cloud.firestore {
         return ['client_admin', 'manager', 'sales_rep'];
       }
 
-      function seatsAfter() {
-        return request.resource.data.seats;
-      }
-
-      function seatsBefore() {
-        return resource.data.get('seats', {'client_admin': [], 'manager': [], 'sales_rep': []});
-      }
-
-      function hadLedger() {
-        return resource.data.keys().hasAny(['seats']);
-      }
-
-      function validSeatsShape() {
-        return seatsAfter() is map
-          && seatsAfter().keys().hasAll(seatRoles())
-          && seatsAfter().keys().hasOnly(seatRoles())
-          && seatsAfter().client_admin is list
-          && seatsAfter().manager is list
-          && seatsAfter().sales_rep is list;
-      }
-
-      /** Never more than 2 per role once a seat is being taken. */
-      function seatLimitsRespected() {
-        return seatsAfter().client_admin.size() <= 2
-          && seatsAfter().manager.size() <= 2
-          && seatsAfter().sales_rep.size() <= 2;
-      }
-
-      /** The profile this seat change is about, as it ends up after the batch. */
-      function seatUser(op) {
-        return getAfter(/databases/$(database)/documents/users/$(op.userId)).data;
-      }
-
-      function seatUserExists(op) {
-        return existsAfter(/databases/$(database)/documents/users/$(op.userId));
-      }
-
-      /**
-       * A declared op must be what really happened: an added holder ends up
-       * with that role and holding a seat (invited or active); a removed
-       * holder ends up inactive or with another role. Always in THIS workspace.
-       */
-      /**
-       * An op must describe a REAL transition of that list, not merely a state
-       * that happens to hold afterwards.
+      /*
+       * EXPRESSION BUDGET (QA 2026-12-11, caso D11). Firestore stops at 1,000
+       * evaluated expressions per document write and answers PERMISSION_DENIED
+       * — the same answer as a real refusal. The former ledger check called
+       * seatsBefore()/seatsAfter() and re-walked
+       * `request.resource.data.seatOps[i]` dozens of times; with TWO ops (a
+       * role change) it reached the limit while every condition was true, so
+       * updateMemberRole was refused for every admin, member and op order.
+       * One op (invite, deactivate, reactivate) stayed just under it.
        *
-       * An "add" for somebody already seated was accepted before, which made a
-       * no-op usable as the justification for somebody else's silent removal:
-       * seats [A,B] → [A] declared as "add A" used to pass. Requiring the
-       * before/after pair closes that.
+       * Same pattern as the leads rule: the values every check shares are
+       * read ONCE and passed down as parameters —
+       *   ops = request.resource.data.seatOps
+       *   sb  = resource.data.seats              (ledger before)
+       *   sa  = request.resource.data.seats      (ledger after)
+       *   u   = the ONE person the ops are about
+       *   p   = that person's team profile after the batch (getAfter, once)
+       * and every condition is the same as before, with one deliberate
+       * tightening: all declared ops must be about the same person. No real
+       * flow declares two people at once (a role change is remove + add of
+       * the same member), and that is what lets "nobody else moved" be
+       * checked in a few expressions per list.
        */
-      function seatOpIsHonest(op) {
+
+      function validSeatsShape(sa) {
+        return sa is map
+          && sa.keys().hasAll(seatRoles())
+          && sa.keys().hasOnly(seatRoles())
+          && sa.client_admin is list
+          && sa.manager is list
+          && sa.sales_rep is list;
+      }
+
+      /**
+       * A declared op must be what really happened, as a REAL transition of
+       * that list — not merely a state that happens to hold afterwards: an
+       * added holder was NOT in the list and now is, and ends up with that role
+       * holding a seat (invited or active); a removed holder WAS in the list
+       * and no longer is, and ends up inactive or with another role.
+       *
+       * (A no-op "add A" for somebody already seated used to justify somebody
+       * else's silent removal: [A,B] → [A]. The before/after pair closes it.)
+       */
+      function seatOpIsHonest(op, sb, sa, u, p) {
         return op.kind in ['add', 'remove']
           && op.role in seatRoles()
-          && op.userId is string
-          && seatUserExists(op)
-          && seatUser(op).workspaceId == wsId
-          && (
-            (op.kind == 'add'
-              && !seatsBefore()[op.role].hasAll([op.userId])
-              && seatsAfter()[op.role].hasAll([op.userId])
-              && seatUser(op).role == op.role
-              && seatUser(op).status in ['invited', 'active'])
-            || (op.kind == 'remove'
-              && seatsBefore()[op.role].hasAll([op.userId])
-              && !seatsAfter()[op.role].hasAll([op.userId])
-              && (seatUser(op).status == 'inactive' || seatUser(op).role != op.role))
-          );
+          && (op.kind == 'add'
+            ? (!sb[op.role].hasAll([u])
+               && sa[op.role].hasAll([u])
+               && p.role == op.role
+               && p.status in ['invited', 'active'])
+            : (sb[op.role].hasAll([u])
+               && !sa[op.role].hasAll([u])
+               && (p.status == 'inactive' || p.role != op.role)));
       }
 
       /**
-       * The ledger may only change by the declared ops — at most two, which is
-       * a role change (remove from A, add to B). Each role list may differ from
-       * before by at most the declared user, so nobody can quietly drop other
-       * holders to make room.
+       * EXACT correspondence, not a count. In role list `r`:
+       *  - nobody but `u` moved: the list without `u` is the same set before
+       *    and after, so no undeclared holder can enter or leave alongside;
+       *  - `u` moved only if an op declares role `r` (and seatOpIsHonest has
+       *    already checked the direction of that move).
+       * Equivalent to the former (after − before) == declared adds and
+       * (before − after) == declared removals, for ops about one person.
        */
-      function seatOpsAreHonest() {
-        return request.resource.data.seatOps is list
-          && request.resource.data.seatOps.size() >= 1
-          && request.resource.data.seatOps.size() <= 2
-          && seatOpIsHonest(request.resource.data.seatOps[0])
-          && (request.resource.data.seatOps.size() == 1
-              || seatOpIsHonest(request.resource.data.seatOps[1]));
+      function roleListOnlyChangedByOps(r, sb, sa, u, declared) {
+        return sa[r].removeAll([u]).toSet() == sb[r].removeAll([u]).toSet()
+          && (r in declared || sa[r].hasAll([u]) == sb[r].hasAll([u]));
       }
 
-      /** Ops of this role declared as additions / removals. */
-      function declaredAdds(r) {
-        return (request.resource.data.seatOps[0].role == r && request.resource.data.seatOps[0].kind == 'add'
-                 ? [request.resource.data.seatOps[0].userId] : [])
-          .concat(request.resource.data.seatOps.size() == 2
-                   && request.resource.data.seatOps[1].role == r
-                   && request.resource.data.seatOps[1].kind == 'add'
-                 ? [request.resource.data.seatOps[1].userId] : []);
-      }
-
-      function declaredRemovals(r) {
-        return (request.resource.data.seatOps[0].role == r && request.resource.data.seatOps[0].kind == 'remove'
-                 ? [request.resource.data.seatOps[0].userId] : [])
-          .concat(request.resource.data.seatOps.size() == 2
-                   && request.resource.data.seatOps[1].role == r
-                   && request.resource.data.seatOps[1].kind == 'remove'
-                 ? [request.resource.data.seatOps[1].userId] : []);
+      /** `p` = the profile of `u` after the batch; `declared` = roles of the ops. */
+      function seatChangeOfPerson(ops, sb, sa, u, p, declared) {
+        return p.workspaceId == wsId
+          && seatOpIsHonest(ops[0], sb, sa, u, p)
+          && (ops.size() == 2 ? seatOpIsHonest(ops[1], sb, sa, u, p) : true)
+          // Never more than 2 per role once the ledger exists.
+          && sa.client_admin.size() <= 2
+          && sa.manager.size() <= 2
+          && sa.sales_rep.size() <= 2
+          && roleListOnlyChangedByOps('client_admin', sb, sa, u, declared)
+          && roleListOnlyChangedByOps('manager', sb, sa, u, declared)
+          && roleListOnlyChangedByOps('sales_rep', sb, sa, u, declared);
       }
 
       /**
-       * EXACT correspondence, not a count: whoever entered the list must be a
-       * declared add, and whoever left must be a declared removal. A bound on
-       * the number of changes let an undeclared change ride along with a
-       * declared one of the same size.
+       * One or two ops (two is a role change: remove from A, add to B), all
+       * about the same person, whose team profile is written in the same
+       * transaction and belongs to THIS workspace.
        */
-      function roleListOnlyChangedByOps(r) {
-        return seatsAfter()[r].toSet().difference(seatsBefore()[r].toSet())
-                 == declaredAdds(r).toSet()
-          && seatsBefore()[r].toSet().difference(seatsAfter()[r].toSet())
-                 == declaredRemovals(r).toSet();
+      function seatChangeIsValid(ops, sb, sa) {
+        return ops is list
+          && ops.size() >= 1
+          && ops.size() <= 2
+          && ops[0].userId is string
+          && (ops.size() == 2 ? ops[1].userId == ops[0].userId : true)
+          && existsAfter(/databases/$(database)/documents/users/$(ops[0].userId))
+          && seatChangeOfPerson(ops, sb, sa, ops[0].userId,
+               getAfter(/databases/$(database)/documents/users/$(ops[0].userId)).data,
+               ops.size() == 2 ? [ops[0].role, ops[1].role] : [ops[0].role]);
       }
 
       /**
-       * First write of the ledger on a legacy workspace: it is built from the
-       * existing team, so it may hold anything the team already had — but the
-       * declared op still has to be honest and the limits still bind whatever
-       * is being ADDED. The super admin's "recalcular cupos" tool also lands
-       * here and may exceed 2 only to reflect an already over-limit team.
+       * Building the ledger from scratch (a legacy workspace without `seats`)
+       * is a migration: only the super admin (Configuración → Super admin →
+       * reconstruir cupos), who is already allowed by the first branch of
+       * `allow update`. A workspace admin could otherwise "initialise" a
+       * ledger that already ignores the limits — so here it is refused.
        */
       function seatLedgerWriteIsValid() {
-        return validSeatsShape()
-          && seatOpsAreHonest()
-          && (hadLedger()
-                ? (seatLimitsRespected()
-                   && roleListOnlyChangedByOps('client_admin')
-                   && roleListOnlyChangedByOps('manager')
-                   && roleListOnlyChangedByOps('sales_rep'))
-                // Building the ledger from scratch is a migration: only the
-                // super admin (Configuración → Super admin → reconstruir
-                // cupos). A workspace admin could otherwise "initialise" a
-                // ledger that already ignores the limits.
-                : isSuperAdmin());
+        return 'seats' in resource.data
+          && validSeatsShape(request.resource.data.seats)
+          && seatChangeIsValid(request.resource.data.seatOps, resource.data.seats, request.resource.data.seats);
       }
 
       allow read: if isSuperAdmin() || isWsMember(wsId);

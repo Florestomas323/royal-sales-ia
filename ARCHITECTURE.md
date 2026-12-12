@@ -63,6 +63,16 @@ Royal Sales IA es una aplicación **Next.js 16 (App Router)** renderizada mayori
   - Activación del proyecto: TOTP no tiene interruptor en la consola; el super admin lo activa en Configuración → Super admin (`POST /api/admin/auth-config`), que llama al endpoint REST de configuración con la cuenta de servicio (no usa `firebase-admin/auth`, ver 3.3). Lee la config actual y solo agrega o enciende TOTP.
   - Exigencia en servidor: `MFA_REQUIRED_ROLES` (ej. `super_admin,client_admin`) hace que `authenticateRequest` responda 403 `mfa_required` si la sesión no se abrió con segundo factor (claim `firebase.sign_in_second_factor`). Vacío = no exige nada. Activarla solo cuando esas personas ya inscribieron su app. Las Security Rules todavía no lo exigen.
 
+### 3.1c Límite de intentos en el inicio de sesión
+
+- **Regla:** 5 intentos fallidos de correo y contraseña con el **mismo correo** → ese correo queda bloqueado **15 minutos**. Un inicio correcto (con su segundo factor, si lo tiene) reinicia el contador. Fallos de más de 24 h sin bloqueo se olvidan. Constantes y decisiones puras en `lib/auth/login-attempts.ts`.
+- **Dónde se cuenta:** en el servidor, `POST /api/auth/login-attempts` (`check` / `failure` / `success`), con registro en Firestore `loginAttempts/{sha256(correo)}` escrito solo con Admin SDK (`lib/auth/login-attempts-server.ts`, transacciones). La colección queda cerrada al navegador por el `match /{document=**}` final de las reglas. Campo `expireAt` listo para una política TTL opcional.
+- **Flujo en `auth-form.tsx`:** `check` antes de `signInWithEmailAndPassword` (bloqueado = ni siquiera se envía la contraseña); `failure` solo con `auth/invalid-credential` y equivalentes; `success` con el ID token: si el correo sigue bloqueado, el servidor no reinicia y el formulario cierra la sesión. `success` exige un token verificado del mismo correo, así nadie borra el contador de otra persona.
+- **No afecta:** «Continuar con Google», la activación de invitación ni la recuperación de contraseña. Errores de red o de Firebase no cuentan.
+- **Restablecer la contraseña quita el bloqueo enseguida:** en cada `check` / `failure` / `success`, si el correo tiene fallos que cuentan, el servidor pregunta a Firebase `passwordUpdatedAt` (Identity Toolkit `accounts:lookup` con la cuenta de servicio, `lib/auth/password-changed-server.ts`). Si la contraseña cambió después del último fallo contado, se borra el registro: contador en 0 y sin bloqueo. El enlace exige acceso al correo, así que es una vía legítima. Si Google no responde, el bloqueo se mantiene. A los correos sin fallos no se les consulta nada. La cuenta de servicio de Firebase Admin ya tiene permiso para leer usuarios.
+- **Si el servicio no responde** (red, `FIREBASE_SERVICE_ACCOUNT_JSON` ausente), el login sigue como antes, con la protección propia de Firebase, para no dejar a todos fuera.
+- **Límite conocido:** el SDK de Firebase verifica la contraseña directamente contra Google, así que alguien que llame a la API REST de Firebase sin pasar por esta pantalla no pasa por el contador (sigue teniendo el `auth/too-many-requests` de Firebase). Cerrarlo del todo requiere una *blocking function* `beforeSignIn` de Identity Platform (Cloud Functions), un servicio nuevo que necesita autorización.
+
 ### 3.2 Firestore
 
 - `lib/firebase/client.ts`: inicializa la app y exporta `auth` y `db`.
@@ -280,6 +290,27 @@ Los secretos de estas integraciones **nunca** van en el frontend ni en variables
 - Los prospectos anteriores se adoptan de forma progresiva: la primera vez que
   reaparecen, la transacción encuentra el documento histórico y crea su clave.
 - Si el documento canónico estaba archivado, se restaura; no nace otra copia.
+
+### Presupuesto de expresiones de las Security Rules (QA 2026-12-11)
+
+- Firestore deja de evaluar una escritura al llegar a **1.000 expresiones** y
+  responde `PERMISSION_DENIED`, igual que una denegación real. Una regla puede
+  ser lógicamente correcta y aun así denegar.
+- **D11 (cambio de rol)**: la verificación del libro de cupos
+  (`workspaces.seats` + `seatOps`) con dos operaciones (quitar del rol A +
+  agregar al rol B) llegaba al límite. Se reescribió con el mismo patrón que
+  `leads`: los valores compartidos (`ops`, cupos antes/después, la persona y su
+  perfil) se leen una vez y se pasan como parámetros. Mismas condiciones, con
+  un endurecimiento deliberado: **todas las `seatOps` de una escritura deben
+  ser de la misma persona** (ningún flujo real declara dos personas a la vez).
+- **E05 (cambio de tipo)**: `updateLeadType` solo escribe `closedValue: null` /
+  `closedAt: null` cuando el prospecto tiene ese dato (`leadTypeChangeFields`).
+  Escribir nulos en campos ausentes contaba como cambio de cierre y la regla
+  (correcta) lo denegaba. La regla no cambió.
+- `tests/helpers/rules-engine.mjs` evalúa el `firestore.rules` completo con un
+  contador de expresiones (estimado, sirve para comparar y detectar
+  crecimiento). La palabra final es el emulador oficial
+  (`tests/emulator/qa-d11-e05.emulator.test.mjs`, workflow "Rules emulator").
 
 - `next.config.mjs` tiene `typescript.ignoreBuildErrors: true`. El typecheck está limpio hoy (`pnpm exec tsc --noEmit` pasa); considerar poner el flag en `false` para que los errores de tipo bloqueen el build.
 - `images.unoptimized: true` está activo (compatibilidad con la preview de v0). Revisar al optimizar para producción.
