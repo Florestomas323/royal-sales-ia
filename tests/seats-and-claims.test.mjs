@@ -10,8 +10,14 @@ import { evaluate, ruleFunction } from "./helpers/cel.mjs"
 const root = join(dirname(fileURLToPath(import.meta.url)), "..")
 const RULES = readFileSync(join(root, "firestore.rules"), "utf8")
 
+// QA 2026-12-11 (D11): the ledger helpers now receive the values they share
+// as parameters (ops, sb = seats before, sa = seats after, u = the person,
+// p = that profile after the batch) instead of re-reading request paths —
+// same conditions, a fraction of the expressions. End-to-end coverage of the
+// whole transaction lives in tests/member-role-rules.test.mjs.
 const seatOpIsHonest = ruleFunction(RULES, "seatOpIsHonest")
 const roleListOnly = ruleFunction(RULES, "roleListOnlyChangedByOps")
+const seatChangeOfPerson = ruleFunction(RULES, "seatChangeOfPerson")
 
 const emptySeats = () => ({ client_admin: [], manager: [], sales_rep: [] })
 
@@ -33,15 +39,9 @@ function setAwareEvaluate(expr, ctx) {
 
 function opHonest({ op, before, after, profile }) {
   return evaluate(seatOpIsHonest, {
-    vars: { op, wsId: "ws-A" },
+    vars: { op, sb: before, sa: after, u: op.userId, p: profile ?? {} },
     methods,
-    fns: {
-      seatRoles: () => ["client_admin", "manager", "sales_rep"],
-      seatsBefore: () => before,
-      seatsAfter: () => after,
-      seatUserExists: () => profile !== null,
-      seatUser: () => profile ?? {},
-    },
+    fns: { seatRoles: () => ["client_admin", "manager", "sales_rep"] },
   })
 }
 
@@ -93,33 +93,28 @@ test("a remove op must describe somebody who WAS seated and now is not", () => {
 test("an op about another workspace's profile is refused", () => {
   const before = emptySeats()
   const after = { ...emptySeats(), manager: ["A"] }
-  assert.equal(
-    opHonest({
-      op: { kind: "add", role: "manager", userId: "A" },
-      before,
-      after,
-      profile: { workspaceId: "ws-B", role: "manager", status: "active" },
-    }),
-    false,
-  )
+  const run = (workspaceId) =>
+    evaluate(seatChangeOfPerson, {
+      vars: {
+        ops: [{ kind: "add", role: "manager", userId: "A" }], sb: before, sa: after, u: "A",
+        p: { workspaceId, role: "manager", status: "active" }, declared: ["manager"], wsId: "ws-A",
+      },
+      methods,
+      fns: { seatOpIsHonest: () => true, roleListOnlyChangedByOps: () => true },
+    })
+  assert.equal(run("ws-B"), false)
+  assert.equal(run("ws-A"), true)
 })
 
-/** Evaluates roleListOnlyChangedByOps(role) for a declared set of ops. */
+/** Evaluates roleListOnlyChangedByOps(role) for ops about person `u`. */
 function listMatchesOps({ role, before, after, ops }) {
-  const expr = roleListOnly
-  const ctx = {
-    vars: { r: role, request: { resource: { data: { seatOps: ops } } } },
-    methods,
-    fns: {
-      seatsBefore: () => before,
-      seatsAfter: () => after,
-      declaredAdds: (r) => ops.filter((o) => o.role === r && o.kind === "add").map((o) => o.userId),
-      declaredRemovals: (r) => ops.filter((o) => o.role === r && o.kind === "remove").map((o) => o.userId),
+  return evaluate(roleListOnly, {
+    vars: { r: role, sb: before, sa: after, u: ops[0].userId, declared: ops.map((o) => o.role) },
+    methods: {
+      ...methods,
+      removeAll: (list, gone) => list.filter((x) => !gone.includes(x)),
     },
-  }
-  // Sets compare by contents.
-  const raw = evaluate(expr.replace(/\br\b/g, "'" + role + "'"), ctx)
-  return raw
+  })
 }
 
 test("every list change must correspond exactly to a declared op", () => {
@@ -155,6 +150,16 @@ test("every list change must correspond exactly to a declared op", () => {
       ],
     }),
     true,
+  )
+  // The person may not move in a list no op declares.
+  assert.equal(
+    listMatchesOps({
+      role: "manager",
+      before: { ...emptySeats(), manager: ["A"] },
+      after: emptySeats(),
+      ops: [{ kind: "add", role: "sales_rep", userId: "A" }],
+    }),
+    false,
   )
 })
 
