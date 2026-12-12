@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react"
 import { useRouter } from "next/navigation"
-import { Loader2 } from "lucide-react"
+import { Eye, EyeOff, Loader2 } from "lucide-react"
 import { FirebaseError } from "firebase/app"
 
 import { Button } from "@/components/ui/button"
@@ -116,6 +116,7 @@ export function AuthForm() {
   const [name, setName] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
@@ -149,6 +150,7 @@ export function AuthForm() {
     setNotice(null)
     setInvitedEmail(null)
     setPassword("")
+    setShowPassword(false)
     setChallenge(null)
     setMfaCode("")
     setMfaFromPassword(false)
@@ -507,16 +509,29 @@ export function AuthForm() {
         {(!isActivate || invitationConfirmed) && (
           <Field data-invalid={!!error || undefined}>
             <FieldLabel htmlFor="password">{t.auth.password}</FieldLabel>
-            <Input
-              id="password"
-              type="password"
-              autoComplete={isActivate ? "new-password" : "current-password"}
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              aria-invalid={!!error || undefined}
-              required
-            />
+            <div className="relative">
+              <Input
+                id="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete={isActivate ? "new-password" : "current-password"}
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                aria-invalid={!!error || undefined}
+                className="pr-12"
+                required
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((v) => !v)}
+                aria-label={showPassword ? t.auth.hidePassword : t.auth.showPassword}
+                aria-pressed={showPassword}
+                title={showPassword ? t.auth.hidePassword : t.auth.showPassword}
+                className="absolute top-1/2 right-1 flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+              </button>
+            </div>
             {isActivate && !error && <FieldDescription>{t.auth.passwordHint}</FieldDescription>}
             {!isActivate && (
               <FieldDescription>
