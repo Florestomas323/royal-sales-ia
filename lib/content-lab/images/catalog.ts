@@ -29,6 +29,34 @@ import type { ImageAspect } from "./types"
 
 export const MICROS_PER_USD = 1_000_000
 
+/**
+ * What people see: CREDITS, never dollars (Tomás, 2026-12-12). Each workspace
+ * gets 100 credits a month, backed by $5 of provider spend, so
+ * 1 credit = $0.05 = 50,000 micro-dollars. An image costs its price in
+ * credits: Seedream 1.5K $0.054 = 1.08 credits, 2K $0.108 = 2.16 credits.
+ * Internally everything stays in integer micro-dollars (no rounding drift);
+ * only the UI converts, with 2 decimals.
+ */
+export const MONTHLY_CREDITS = 100
+export const MICROS_PER_CREDIT = 50_000
+
+/** "98.92" — balances round DOWN so they are never overstated. */
+export function formatCredits(micros: number): string {
+  const hundredths = Math.floor(Math.max(0, micros) * 100 / MICROS_PER_CREDIT)
+  return (hundredths / 100).toFixed(2)
+}
+
+/** "1.08" — prices round UP so an image never looks cheaper than it is. */
+export function formatCreditPrice(micros: number): string {
+  const hundredths = Math.ceil(Math.max(0, micros) * 100 / MICROS_PER_CREDIT)
+  return (hundredths / 100).toFixed(2)
+}
+
+/** Credits typed by a super_admin → micro-dollars (2 decimals max). */
+export function creditsToMicros(credits: number): number {
+  return Math.round(Math.round(credits * 100) * MICROS_PER_CREDIT / 100)
+}
+
 export interface ImageModel {
   id: string
   label: string

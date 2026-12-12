@@ -27,6 +27,13 @@
 
 const API_BASE = "https://api.higgsfield.ai"
 const SUBMIT_TIMEOUT_MS = 30_000
+/**
+ * Generation submits can take longer than 30 s to be acknowledged (seen in
+ * production on 2026-12-12). The first attempt waits up to 55 s inside a
+ * 120 s function; retries from a poll wait up to 45 s inside a 60 s one.
+ */
+export const FIRST_SUBMIT_TIMEOUT_MS = 55_000
+export const RETRY_SUBMIT_TIMEOUT_MS = 45_000
 const STATUS_TIMEOUT_MS = 15_000
 const UPLOAD_TIMEOUT_MS = 45_000
 
@@ -35,6 +42,18 @@ export type ProviderState = "queued" | "in_progress" | "completed" | "failed" | 
 export type HiggsfieldFailure = "not_configured" | "auth" | "rate_limit" | "bad_request" | "server" | "timeout"
 
 export type HfResult<T> = { ok: true; data: T } | { ok: false; kind: HiggsfieldFailure; detail: string }
+
+/**
+ * Failures where the request may have reached Higgsfield, or may succeed on a
+ * second try. Resending them is SAFE only because every submit carries the
+ * same Idempotency-Key (our asset id): per the official docs, a retry with
+ * the same key returns the original request instead of creating a new one —
+ * so there is never a second generation nor a second charge.
+ * auth / bad_request / not_configured will not fix themselves: fail + refund.
+ */
+export function isRetryableSubmit(kind: HiggsfieldFailure): boolean {
+  return kind === "timeout" || kind === "rate_limit" || kind === "server"
+}
 
 export interface SubmitResult {
   requestId: string
@@ -66,6 +85,7 @@ function authHeaders(): Record<string, string> | null {
 }
 
 function classify(status: number): HiggsfieldFailure {
+  if (status === 408 || status === 504) return "timeout"
   if (status === 401 || status === 403) return "auth"
   if (status === 429) return "rate_limit"
   if (status >= 400 && status < 500) return "bad_request"
@@ -141,6 +161,7 @@ export async function submitGeneration(
   modelPath: string,
   input: Record<string, unknown>,
   idempotencyKey: string,
+  timeoutMs: number = FIRST_SUBMIT_TIMEOUT_MS,
 ): Promise<HfResult<SubmitResult>> {
   const auth = authHeaders()
   if (!auth) return { ok: false, kind: "not_configured", detail: "HIGGSFIELD_API_KEY missing" }
@@ -151,7 +172,7 @@ export async function submitGeneration(
       headers: { ...auth, "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
       body: JSON.stringify(input),
     },
-    SUBMIT_TIMEOUT_MS,
+    timeoutMs,
   )
   if (!res.ok) return res
   const body = (await res.data.json().catch(() => ({}))) as { request_id?: unknown; status_url?: unknown }

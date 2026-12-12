@@ -70,6 +70,15 @@ export interface ContentAssetDoc {
   referenceAssetId: string | null
   providerRequestId: string | null
   providerStatusUrl: string | null
+  /**
+   * The exact submit (endpoint + body) saved BEFORE the first attempt, so a
+   * submit that timed out can be resent byte-for-byte with the same
+   * Idempotency-Key (the asset id). Server-only; never sent to the browser.
+   */
+  providerPath?: string | null
+  providerInput?: Record<string, unknown> | null
+  submitAttempts?: number | null
+  lastSubmitError?: string | null
   failureReason: AssetFailure | null
   lastCheckedAt: string | null
   finalizingUntil: string | null

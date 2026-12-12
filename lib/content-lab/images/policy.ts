@@ -9,7 +9,7 @@
  *    50 favorites + 50 products and 500 MB between them. Reference ≤ 10 MB.
  *  - Manual delete is immediate: there is no trash.
  *  - A cancelled workspace is wiped 30 days after it was first seen cancelled.
- *  - $5 of image credits per workspace per month, renewed monthly WITHOUT
+ *  - 100 image credits ($5) per workspace per month, renewed monthly WITHOUT
  *    rollover. Only images. A super_admin may top up the current month.
  */
 
@@ -28,8 +28,9 @@ export const GENERATED_MAX_BYTES = 40 * 1024 * 1024
 
 export const CANCELLED_PURGE_DAYS = 30
 
+/** 100 credits = $5 of provider spend (see catalog.ts). */
 export const MONTHLY_ALLOWANCE_MICROS = 5_000_000
-/** One top-up can add at most $100; a typo must not grant $10,000. */
+/** One top-up can add at most 2,000 credits ($100); a typo must not grant 200,000. */
 export const TOP_UP_MAX_MICROS = 100_000_000
 /** Jobs a workspace may have in flight at once. */
 export const MAX_CONCURRENT_JOBS = 3
@@ -38,6 +39,28 @@ export const JOB_TIMEOUT_MS = 2 * 60 * 60 * 1000
 /** Minimum time between two provider status checks for the same job. */
 export const STATUS_CHECK_INTERVAL_MS = 4_000
 export const FINALIZE_LEASE_MS = 90_000
+/**
+ * A submit that timed out is resent (same Idempotency-Key) from the browser's
+ * polls for up to this long and this many attempts; after that the job fails
+ * and its credits are released. Between two resends at least
+ * SUBMIT_RETRY_INTERVAL_MS pass, and a resend holds SUBMIT_LEASE_MS so two
+ * polls never resend at once.
+ */
+export const SUBMIT_RETRY_WINDOW_MS = 15 * 60_000
+export const MAX_SUBMIT_ATTEMPTS = 6
+export const SUBMIT_RETRY_INTERVAL_MS = 15_000
+export const SUBMIT_LEASE_MS = 60_000
+
+/** May a job whose submit never got a request id be resent now? */
+export function submitRetryDecision(
+  job: { createdAt: string; submitAttempts?: number | null; hasSavedInput: boolean },
+  now = new Date(),
+): "retry" | "give_up" {
+  if (!job.hasSavedInput) return "give_up"
+  if ((job.submitAttempts ?? 0) >= MAX_SUBMIT_ATTEMPTS) return "give_up"
+  if (now.getTime() - Date.parse(job.createdAt) > SUBMIT_RETRY_WINDOW_MS) return "give_up"
+  return "retry"
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000
 

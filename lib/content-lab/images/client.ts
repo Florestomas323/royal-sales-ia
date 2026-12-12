@@ -70,7 +70,7 @@ export function startGeneration(input: {
   saveReference: boolean
   referenceLabel: string
 }) {
-  return api<{ asset: ContentAssetView | null; referenceSaved: boolean | null; referenceError?: string }>(
+  return api<{ asset: ContentAssetView | null; referenceSaved: boolean | null; referenceError?: string; submitPending?: boolean }>(
     "/api/content-lab/images",
     { method: "POST", json: { ...input, workspaceId: input.workspaceId ?? "" } },
   )
@@ -87,8 +87,8 @@ export function removeAsset(id: string, workspaceId: string | null) {
   return api<{ ok: true }>(withWs(`/api/content-lab/assets/${encodeURIComponent(id)}`, workspaceId), { method: "DELETE" })
 }
 
-export function topUp(workspaceId: string, usd: number) {
-  return api<{ credits: CreditBalanceView }>("/api/content-lab/credits", { method: "POST", json: { workspaceId, usd } })
+export function topUp(workspaceId: string, credits: number) {
+  return api<{ credits: CreditBalanceView }>("/api/content-lab/credits", { method: "POST", json: { workspaceId, credits } })
 }
 
 /** Client-side checks mirror the server's; the server re-checks everything. */

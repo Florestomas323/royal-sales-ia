@@ -3,11 +3,15 @@ import { getAdminDb } from "@/lib/firebase/admin"
 import { creditRef, readCreditDoc, txReserve, txSettle } from "./credits"
 import {
   FINALIZE_LEASE_MS, GENERATED_MAX_BYTES, GENERATED_TTL_DAYS, JOB_TIMEOUT_MS, STATUS_CHECK_INTERVAL_MS,
+  SUBMIT_LEASE_MS, SUBMIT_RETRY_INTERVAL_MS, submitRetryDecision,
   addDays, canKeep, canReserve, daysLeft, generatedPathname, monthKey, ttlDaysUntil,
   FAVORITES_MAX, PERMANENT_MAX_BYTES, PRODUCTS_MAX, REFERENCE_KEEP_AFTER_USE_MS, REFERENCE_UPLOAD_TTL_DAYS,
   type PermanentStats,
 } from "./policy"
-import { deleteRequestData, downloadOutput, getStatus } from "./higgsfield"
+import {
+  FIRST_SUBMIT_TIMEOUT_MS, RETRY_SUBMIT_TIMEOUT_MS, deleteRequestData, downloadOutput, getStatus, isRetryableSubmit, submitGeneration,
+  type HiggsfieldFailure,
+} from "./higgsfield"
 import { deletePrivate, putPrivate, setBlobTtl, type BlobInfo } from "./storage"
 import type {
   AssetFailure, ContentAssetDoc, ContentAssetView, ImageAspect, StorageStatsView,
@@ -97,6 +101,10 @@ export function blankAsset(base: Pick<ContentAssetDoc, "workspaceId" | "kind" | 
     referenceAssetId: null,
     providerRequestId: null,
     providerStatusUrl: null,
+    providerPath: null,
+    providerInput: null,
+    submitAttempts: 0,
+    lastSubmitError: null,
     failureReason: null,
     lastCheckedAt: null,
     finalizingUntil: null,
@@ -355,7 +363,48 @@ export async function attachProviderRequest(workspaceId: string, assetId: string
   await assetsCol(getAdminDb(), workspaceId).doc(assetId).update({
     providerRequestId: requestId,
     providerStatusUrl: statusUrl,
+    finalizingUntil: null,
+    lastSubmitError: null,
     updatedAt: now.toISOString(),
+  })
+}
+
+/**
+ * Saves the exact submit BEFORE it is sent the first time. If the call times
+ * out, polls resend this same body with the same Idempotency-Key.
+ */
+export async function saveSubmission(
+  workspaceId: string,
+  assetId: string,
+  providerPath: string,
+  providerInput: Record<string, unknown>,
+  now = new Date(),
+) {
+  await assetsCol(getAdminDb(), workspaceId).doc(assetId).update({
+    providerPath,
+    providerInput,
+    submitAttempts: 0,
+    // The first call is in flight: no poll resends until it has had its time.
+    finalizingUntil: new Date(now.getTime() + FIRST_SUBMIT_TIMEOUT_MS + 10_000).toISOString(),
+    updatedAt: now.toISOString(),
+  })
+}
+
+/** Records one submit attempt that may have to be retried. */
+export async function recordSubmitAttempt(workspaceId: string, assetId: string, kind: HiggsfieldFailure, now = new Date()) {
+  const db = getAdminDb()
+  const ref = assetsCol(db, workspaceId).doc(assetId)
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref)
+    if (!snap.exists) return
+    const doc = snap.data() as ContentAssetDoc
+    tx.update(ref, {
+      submitAttempts: (doc.submitAttempts ?? 0) + 1,
+      lastSubmitError: kind,
+      lastCheckedAt: now.toISOString(),
+      finalizingUntil: null,
+      updatedAt: now.toISOString(),
+    })
   })
 }
 
@@ -392,9 +441,15 @@ export async function failJob(workspaceId: string, assetId: string, reason: Asse
  * Safe to call from many polls and from the cron at once: a status check is
  * claimed in a transaction and finalisation holds a short lease.
  */
-export async function refreshJob(workspaceId: string, assetId: string, now = new Date()): Promise<ContentAssetView | null> {
+export async function refreshJob(
+  workspaceId: string,
+  assetId: string,
+  now = new Date(),
+  opts: { resubmit?: boolean } = {},
+): Promise<ContentAssetView | null> {
   const db = getAdminDb()
   const ref = assetsCol(db, workspaceId).doc(assetId)
+  const resubmit = opts.resubmit !== false
 
   const claim = await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref)
@@ -404,8 +459,14 @@ export async function refreshJob(workspaceId: string, assetId: string, now = new
     if (doc.status !== "processing") return { state: "done" as const, doc }
     const last = doc.lastCheckedAt ? Date.parse(doc.lastCheckedAt) : 0
     const lease = doc.finalizingUntil ? Date.parse(doc.finalizingUntil) : 0
-    if (now.getTime() - last < STATUS_CHECK_INTERVAL_MS || lease > now.getTime()) return { state: "done" as const, doc }
-    tx.update(ref, { lastCheckedAt: now.toISOString() })
+    // A job still waiting for its request id is resent at most every 15 s.
+    const interval = doc.providerStatusUrl ? STATUS_CHECK_INTERVAL_MS : SUBMIT_RETRY_INTERVAL_MS
+    if (now.getTime() - last < interval || lease > now.getTime()) return { state: "done" as const, doc }
+    tx.update(ref, {
+      lastCheckedAt: now.toISOString(),
+      // Resending holds a lease so two polls never resend in parallel.
+      ...(!doc.providerStatusUrl && resubmit ? { finalizingUntil: new Date(now.getTime() + SUBMIT_LEASE_MS).toISOString() } : {}),
+    })
     return { state: "claimed" as const, doc }
   })
   if (claim.state === "missing") return null
@@ -415,8 +476,31 @@ export async function refreshJob(workspaceId: string, assetId: string, now = new
   const age = now.getTime() - Date.parse(doc.createdAt)
 
   if (!doc.providerStatusUrl) {
-    // Submission never got attached (crashed between reserve and submit).
-    if (age > 5 * 60_000) await failJob(workspaceId, assetId, "submit_failed", now)
+    const decision = submitRetryDecision(
+      { createdAt: doc.createdAt, submitAttempts: doc.submitAttempts, hasSavedInput: Boolean(doc.providerPath && doc.providerInput) },
+      now,
+    )
+    if (decision === "give_up") {
+      // Out of attempts/time (or crashed before the submit was saved): refund.
+      // A job younger than 5 min without a saved submit may still be in its
+      // first call, so it is left alone.
+      if (doc.providerInput || age > 5 * 60_000) await failJob(workspaceId, assetId, "submit_failed", now)
+      else await ref.update({ finalizingUntil: null })
+      return reload(workspaceId, assetId, now)
+    }
+    if (!resubmit) return toView(assetId, doc, now)
+    // Same body, same Idempotency-Key: Higgsfield returns the original
+    // request if the first call did arrive. Never a second generation.
+    const again = await submitGeneration(doc.providerPath as string, doc.providerInput as Record<string, unknown>, assetId, RETRY_SUBMIT_TIMEOUT_MS)
+    if (again.ok) {
+      await attachProviderRequest(workspaceId, assetId, again.data.requestId, again.data.statusUrl, now)
+    } else if (isRetryableSubmit(again.kind)) {
+      console.warn(`[content-assets] resubmit pending: ${again.kind}`)
+      await recordSubmitAttempt(workspaceId, assetId, again.kind, now)
+    } else {
+      console.warn(`[content-assets] resubmit refused: ${again.kind}`)
+      await failJob(workspaceId, assetId, "submit_failed", now)
+    }
     return reload(workspaceId, assetId, now)
   }
   if (age > JOB_TIMEOUT_MS) {
