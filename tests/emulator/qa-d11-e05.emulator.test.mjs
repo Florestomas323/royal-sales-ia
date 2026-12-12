@@ -92,9 +92,20 @@ async function updateMemberRole(db, to, order) {
   })
 }
 
+/**
+ * A project of its OWN. `node --test tests/emulator/*.test.mjs` runs the files
+ * in parallel against ONE emulator, and every file clears its project before
+ * each test. Sharing "demo-royal-sales-ia" with incident-super-admin made each
+ * file wipe the other's seed mid-test (first CI run, 2026-12-12): the caller's
+ * membership vanished and reads failed at isSuperAdmin() with an evaluation
+ * error — a test collision, not a rules verdict. Every emulator file must use
+ * a distinct projectId (tests/emulator-isolation.test.mjs enforces it).
+ */
+const PROJECT_ID = "demo-royal-sales-ia-qa-d11"
+
 test.before(async () => {
   env = await initializeTestEnvironment({
-    projectId: "demo-royal-sales-ia",
+    projectId: PROJECT_ID,
     firestore: { rules: readFileSync(join(root, "firestore.rules"), "utf8") },
   })
 })

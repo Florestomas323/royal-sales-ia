@@ -32,11 +32,19 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "../..")
 const RULES = readFileSync(join(root, "firestore.rules"), "utf8")
 
 /**
- * sha256 of the rules the production diagnostic (diag-v3) confirmed as
- * published. If this assertion fails, the file under test is NOT the
- * published one and nothing below proves anything about production.
+ * sha256 of the rules this branch PUBLISHES. If this assertion fails, the file
+ * under test is not the one meant for production and nothing below proves
+ * anything about it. Update it in the same commit that changes
+ * firestore.rules, and deploy that exact file.
+ *
+ * History:
+ *   f7b79412…4eb03  rules of 2026-09-18 (b847eca), confirmed published by
+ *                   diag-v3. Already stale on main (ad72932a…, 2026-09-22),
+ *                   so this check failed on main before QA 2026-12-11.
+ *   573323d6…404b1b5  QA 2026-12-11 (D11): seat-ledger rule rewritten for the
+ *                   expression budget. Leads rules unchanged.
  */
-const PUBLISHED_RULES_SHA256 = "f7b7941282cd1e12e50433e7c05260fb41f9acf6582a2e7d55b5158374f4eb03"
+const PUBLISHED_RULES_SHA256 = "573323d6682b0f99d3f2e9be38a127c564a2a1aa1962896da0c5aa716404b1b5"
 
 /** `emulators:exec --project X` exports X; single-project mode requires using it. */
 const PROJECT_ID = process.env.GCLOUD_PROJECT || "demo-royal-sales-ia"
