@@ -2,9 +2,12 @@ import { NextResponse } from "next/server"
 import { authorizeImages } from "@/lib/content-lab/images/route-auth"
 import { costMicros, findModel, isAspect, parsePriceOverrides, DEFAULT_MODEL_ID } from "@/lib/content-lab/images/catalog"
 import {
-  attachProviderRequest, createJob, failJob, getAsset, keepAsProduct, markReferenceUsed, toView,
+  attachProviderRequest, createJob, failJob, getAsset, keepAsProduct, markReferenceUsed, recordSubmitAttempt,
+  saveSubmission, toView,
 } from "@/lib/content-lab/images/assets"
-import { isHiggsfieldConfigured, submitGeneration, uploadReference } from "@/lib/content-lab/images/higgsfield"
+import {
+  isHiggsfieldConfigured, isRetryableSubmit, submitGeneration, uploadReference,
+} from "@/lib/content-lab/images/higgsfield"
 import { isBlobConfigured, readPrivateBytes } from "@/lib/content-lab/images/storage"
 import { REFERENCE_CONTENT_TYPES, REFERENCE_MAX_BYTES, isSafeId } from "@/lib/content-lab/images/policy"
 import { containsForbiddenData } from "@/lib/content-lab/prompt"
@@ -22,13 +25,20 @@ import { containsForbiddenData } from "@/lib/content-lab/prompt"
  *     month's credits are spent, 429 with too many jobs in flight);
  *  4. reference bytes → Higgsfield upload URL (their mechanism, never our
  *     token); submit with Idempotency-Key = asset id;
- *  5. any failure after the reservation fails the job AND refunds it.
+ *  5. the submit (endpoint + body) is saved first. A timeout, 429 or 5xx
+ *     does NOT fail the job: it stays "processing" with its reservation and
+ *     the polls resend the same body with the same Idempotency-Key (official
+ *     Higgsfield guidance; a repeat returns the original request, so there is
+ *     no second generation and no double charge). Only a permanent error
+ *     (auth, bad request) — or 15 min / 6 attempts without a request id —
+ *     fails the job and refunds it.
  *
  * The response is 202 with the job; the browser polls GET /assets/[id].
  */
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const maxDuration = 60
+// Reference upload (≤ 45 s) + first submit (≤ 55 s) must fit: see higgsfield.ts.
+export const maxDuration = 120
 
 const PROMPT_MAX = 2000
 
@@ -100,6 +110,7 @@ export async function POST(request: Request) {
   }
 
   // From here the credits are reserved: every failure must refund them.
+  let submitPending = false
   try {
     const input: Record<string, unknown> = {
       prompt,
@@ -121,13 +132,22 @@ export async function POST(request: Request) {
       input.image_urls = [uploaded.data]
     }
 
-    const submitted = await submitGeneration(reference ? model.editPath : model.textPath, input, job.assetId)
-    if (!submitted.ok) {
+    const path = reference ? model.editPath : model.textPath
+    await saveSubmission(workspaceId, job.assetId, path, input)
+    const submitted = await submitGeneration(path, input, job.assetId)
+    if (submitted.ok) {
+      await attachProviderRequest(workspaceId, job.assetId, submitted.data.requestId, submitted.data.statusUrl)
+    } else if (isRetryableSubmit(submitted.kind)) {
+      // The request may have arrived: keep the job and its reservation; the
+      // polls resend it idempotently. No charge happens until an image exists.
+      console.warn(`[content-images] submit pending, will retry: ${submitted.kind}`)
+      await recordSubmitAttempt(workspaceId, job.assetId, submitted.kind)
+      submitPending = true
+    } else {
       console.warn(`[content-images] submit failed: ${submitted.kind}`)
       await failJob(workspaceId, job.assetId, "submit_failed")
       return NextResponse.json({ error: "provider_error", kind: submitted.kind }, { status: 502 })
     }
-    await attachProviderRequest(workspaceId, job.assetId, submitted.data.requestId, submitted.data.statusUrl)
   } catch (err) {
     console.error("[content-images] unexpected:", err instanceof Error ? err.message : "unknown")
     await failJob(workspaceId, job.assetId, "submit_failed").catch(() => undefined)
@@ -145,7 +165,7 @@ export async function POST(request: Request) {
         await markReferenceUsed(workspaceId, reference.id).catch(() => undefined)
         const created = await getAsset(workspaceId, job.assetId)
         return NextResponse.json(
-          { ok: true, asset: created ? toView(created.id, created.doc) : null, referenceSaved: false, referenceError: kept.reason },
+          { ok: true, asset: created ? toView(created.id, created.doc) : null, referenceSaved: false, referenceError: kept.reason, submitPending },
           { status: 202 },
         )
       }
@@ -156,7 +176,7 @@ export async function POST(request: Request) {
 
   const created = await getAsset(workspaceId, job.assetId)
   return NextResponse.json(
-    { ok: true, asset: created ? toView(created.id, created.doc) : null, referenceSaved },
+    { ok: true, asset: created ? toView(created.id, created.doc) : null, referenceSaved, submitPending },
     { status: 202 },
   )
 }
