@@ -50,7 +50,22 @@
     "app/(app)/layout.tsx",
     "components/shell/top-bar.tsx",
     "components/shell/workspace-scope.tsx",
-    "functions/src/lock-decision.ts"
+    "functions/src/lock-decision.ts",
+    "lib/content-lab/images/catalog.ts",
+    "lib/content-lab/images/policy.ts",
+    "lib/content-lab/images/higgsfield.ts",
+    "lib/content-lab/images/credits.ts",
+    "lib/content-lab/images/assets.ts",
+    "lib/content-lab/images/cleanup.ts",
+    "lib/content-lab/images/route-auth.ts",
+    "lib/server/cron-auth.ts",
+    "app/api/content-lab/images/route.ts",
+    "app/api/content-lab/assets/route.ts",
+    "app/api/content-lab/assets/[id]/route.ts",
+    "app/api/content-lab/assets/[id]/file/route.ts",
+    "app/api/content-lab/assets/references/route.ts",
+    "app/api/content-lab/credits/route.ts",
+    "app/api/cron/content-assets/route.ts"
   ],
   "exclude": ["node_modules"]
 }

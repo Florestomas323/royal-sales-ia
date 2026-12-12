@@ -232,6 +232,18 @@ utmTerm, landingPage, referrer`. Nunca se inventan ids: los conectores futuros
 appointment, demo, interview, orientation, hired, sale`. Aún no se persiste;
 cuando exista la colección `activities` llevará `workspaceId` y reglas propias.
 
+## 5c. Content Lab — imágenes (Higgsfield + Vercel Blob privado)
+
+Firebase sigue en plan Spark: **no** se usa Firebase Storage ni Cloud Functions.
+
+- **Proveedor:** Higgsfield API oficial (`lib/content-lab/images/higgsfield.ts`, `fetch` nativo). Clave `HIGGSFIELD_API_KEY` = `KEY_ID:KEY_SECRET`, solo servidor. Modelos en `catalog.ts`: Seedream 5.0 Pro (edit con referencia / text-to-image). Precio verificado el 2026-12-12 ($0.054 a 1.5K, $0.108 a 2K), sobreescribible con `HIGGSFIELD_PRICE_OVERRIDES_USD`. 4:5 no existe en el proveedor: se pide 3:4 y el navegador lo encuadra/recorta a 4:5.
+- **Referencias:** el navegador sube directo a Blob **privado** con un token de un solo archivo (`/api/content-lab/assets/upload`: ≤10 MB, JPG/PNG/WebP, prefijo del propio workspace, TTL 2 días). Al generar, el servidor lee los bytes y los sube a Higgsfield con **su** URL prefirmada; ningún token de Vercel ni URL privada sale del servidor.
+- **Archivos:** `content-lab/{workspaceId}/…` en Blob privado (`@vercel/blob` 2.9.0, TTL nativo). Se sirven solo por `/api/content-lab/assets/[id]/file`, que verifica token, rol y workspace.
+- **Metadatos:** `workspaces/{workspaceId}/contentAssets/{assetId}` (Admin SDK). Contadores de límites en `contentAssetStats/{workspaceId}`; créditos en `contentImageCredits/w_{ws}__{YYYY-MM}`. Ninguna regla las abre: el catch-all de `firestore.rules` las niega al navegador.
+- **Créditos:** $5/workspace/mes (UTC), sin acumulación; reserva → cobro/devolución en transacciones; máx. 3 trabajos simultáneos; recarga manual solo super_admin (`/api/content-lab/credits`).
+- **Retención V1.0:** generadas 30 días (TTL) con «Expira en X días»; referencia temporal se borra 24 h tras generar; Favoritos y Mis productos sin vencimiento (50 + 50, 500 MB); borrado manual inmediato sin papelera; workspace suspendido/eliminado se borra a los 30 días.
+- **Cron diario:** `vercel.json` → `/api/cron/content-assets` (requiere `CRON_SECRET`): avanza trabajos, borra vencidos, avisos 7/3/1 días por correo (si Resend está configurado) y purga de workspaces cancelados.
+
 ## 6. Flujo de negocio (visión futura)
 
 El pipeline extremo a extremo que la arquitectura debe soportar:
