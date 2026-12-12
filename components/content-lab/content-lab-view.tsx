@@ -7,6 +7,8 @@ import { CreativeForm } from "@/components/content-lab/creative-form"
 import { CreativeResult } from "@/components/content-lab/creative-result"
 import { DraftsList } from "@/components/content-lab/drafts-list"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ImageStudio } from "@/components/content-lab/image-studio"
 import { auth } from "@/lib/firebase/client"
 import { useCampaigns } from "@/lib/firebase/collections"
 import { useWorkspace } from "@/lib/firebase/workspace-context"
@@ -163,7 +165,7 @@ export function ContentLabView() {
     )
   }
 
-  return (
+  const textSection = (
     <div className="flex flex-col gap-6">
       {canGenerate ? (
         <CreativeForm
@@ -208,5 +210,22 @@ export function ContentLabView() {
         onOpen={openDraft}
       />
     </div>
+  )
+
+  // Images are for the roles that may generate; everyone else keeps the
+  // text view exactly as before.
+  if (!canGenerate) return textSection
+
+  return (
+    <Tabs defaultValue="text">
+      <TabsList className="w-full sm:w-fit">
+        <TabsTrigger value="text">{c.tabs.text}</TabsTrigger>
+        <TabsTrigger value="images">{c.tabs.images}</TabsTrigger>
+      </TabsList>
+      <TabsContent value="text" className="pt-4">{textSection}</TabsContent>
+      <TabsContent value="images" className="pt-4">
+        <ImageStudio workspaceId={workspaceId} isSuperAdmin={isSuperAdmin} />
+      </TabsContent>
+    </Tabs>
   )
 }
