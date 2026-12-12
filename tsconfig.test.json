@@ -49,6 +49,8 @@
     "app/api/leads/route.ts",
     "app/(app)/layout.tsx",
     "components/shell/top-bar.tsx",
-    "components/shell/workspace-scope.tsx"
-  ]
+    "components/shell/workspace-scope.tsx",
+    "functions/src/lock-decision.ts"
+  ],
+  "exclude": ["node_modules"]
 }
