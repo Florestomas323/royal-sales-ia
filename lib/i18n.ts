@@ -230,6 +230,8 @@ export const t = {
     emailPlaceholder: 'tu@agencia.com',
     password: 'Contraseña',
     passwordHint: 'Mínimo 6 caracteres.',
+    showPassword: 'Mostrar contraseña',
+    hidePassword: 'Ocultar contraseña',
     haveAccount: '¿Ya tienes cuenta?',
     goToSignIn: 'Inicia sesión',
     forgotPassword: '¿Olvidaste tu contraseña?',
