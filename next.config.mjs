@@ -29,7 +29,9 @@ export const contentSecurityPolicy = [
   "media-src 'self' blob: https:",
   "font-src 'self' data:",
   // Firestore, Identity Toolkit and Secure Token all live on googleapis.com.
-  `connect-src 'self' https://*.googleapis.com https://apis.google.com https://${firebaseAuthDomain}`,
+  // vercel.com/api/blob receives Content Lab reference uploads (private Blob,
+  // one-file client token issued by /api/content-lab/assets/upload).
+  `connect-src 'self' https://*.googleapis.com https://apis.google.com https://${firebaseAuthDomain} https://vercel.com`,
   // Firebase Auth runs its helper iframe on the auth domain.
   `frame-src 'self' https://${firebaseAuthDomain} https://accounts.google.com https://apis.google.com`,
   "frame-ancestors 'none'",
