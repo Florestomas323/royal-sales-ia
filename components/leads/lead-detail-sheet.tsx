@@ -237,7 +237,7 @@ function LeadDetailSheetInner({ lead, open, onOpenChange }: LeadDetailSheetProps
     if (!isActiveLead(lead)) return
     setChangingType(true)
     try {
-      await updateLeadType(lead.id, nextType)
+      await updateLeadType(lead, nextType)
       toast.success(t.leads.detail.typeChanged)
       setConfirmTypeOpen(false)
     } catch (err) {
