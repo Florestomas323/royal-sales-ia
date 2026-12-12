@@ -84,7 +84,9 @@ export async function runDailyCleanup(opts: { appUrl: string }, now = new Date()
         if (doc.status === "processing") {
           if (jobs < MAX_JOBS_PER_WORKSPACE) {
             jobs += 1
-            await refreshJob(workspaceId, a.id, now)
+            // No resends from the cron (a 45 s call per job would not fit);
+            // a submit past its retry window is failed and refunded here.
+            await refreshJob(workspaceId, a.id, now, { resubmit: false })
             report.jobsRefreshed += 1
           }
           continue

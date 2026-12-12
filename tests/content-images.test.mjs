@@ -85,6 +85,7 @@ const hf = {
   uploads: [],
   submits: [],
   submitResult: null,
+  submitQueue: [],
   status: { ok: true, data: { state: "queued", imageUrls: [], error: null } },
   deleted: [],
 }
@@ -103,8 +104,12 @@ const higgsfieldFake = {
     hf.uploads.push({ size: bytes.byteLength, contentType })
     return { ok: true, data: "https://cdn.higgsfield.example/uploads/ref.jpg" }
   },
-  submitGeneration: async (path, input, key) => {
-    hf.submits.push({ path, input, key })
+  FIRST_SUBMIT_TIMEOUT_MS: 55_000,
+  RETRY_SUBMIT_TIMEOUT_MS: 45_000,
+  isRetryableSubmit: (kind) => kind === "timeout" || kind === "rate_limit" || kind === "server",
+  submitGeneration: async (path, input, key, timeoutMs) => {
+    hf.submits.push({ path, input: clone(input), key, timeoutMs })
+    if (hf.submitQueue.length > 0) return hf.submitQueue.shift()
     return hf.submitResult ?? { ok: true, data: { requestId: `req-${key}`, statusUrl: `https://api.higgsfield.ai/requests/req-${key}/status` } }
   },
   getStatus: async () => hf.status,
@@ -189,7 +194,7 @@ const superAdmin = { uid: "uid-sa", membership: { role: "super_admin", workspace
 
 function reset() {
   store.clear()
-  hf.uploads = []; hf.submits = []; hf.submitResult = null; hf.deleted = []
+  hf.uploads = []; hf.submits = []; hf.submitResult = null; hf.submitQueue = []; hf.deleted = []
   hf.status = { ok: true, data: { state: "queued", imageUrls: [], error: null } }
   hf.configured = true
   blob.files.clear(); blob.ttl = []; blob.deleted = []; blob.failTtl = false; blob.configured = true
@@ -285,6 +290,9 @@ test("higgsfield adapter: credentials, host pinning, status parsing, image sniff
   assert.equal(realHf.parseStatus({ status: "weird" }), null)
   assert.equal(realHf.sniffImageType(new Uint8Array([0xff, 0xd8, 0xff, 0])), "image/jpeg")
   assert.equal(realHf.sniffImageType(new Uint8Array([0x3c, 0x68, 0x74, 0x6d])), null)
+  for (const k of ["timeout", "rate_limit", "server"]) assert.equal(realHf.isRetryableSubmit(k), true, k)
+  for (const k of ["auth", "bad_request", "not_configured"]) assert.equal(realHf.isRetryableSubmit(k), false, k)
+  assert.ok(realHf.FIRST_SUBMIT_TIMEOUT_MS > 30_000 && realHf.FIRST_SUBMIT_TIMEOUT_MS <= 60_000)
 })
 
 test("cron auth fails closed and compares the full header", () => {
@@ -388,10 +396,10 @@ test("credits: 402 when the month is spent, 429 beyond 3 jobs in flight", async 
   assert.equal(Object.values(creditsOf("ws-alpha").reservations).reduce((s, r) => s + r.micros, 0), 3 * 54_000)
 })
 
-test("a provider failure on submit refunds the reservation", async () => {
+test("a permanent provider refusal on submit refunds the reservation", async () => {
   reset()
   state.user = member("client_admin", "ws-alpha")
-  hf.submitResult = { ok: false, kind: "server", detail: "HTTP 500" }
+  hf.submitResult = { ok: false, kind: "auth", detail: "HTTP 401" }
   const res = await post({ prompt: "olla en cocina", aspect: "16:9" })
   assert.equal(res.status, 502)
   const [asset] = assetsOf("ws-alpha")
@@ -529,18 +537,112 @@ test("delete is immediate and permanent, and frees the product slot", async () =
 
 // ============================================================ credits top-up
 
-test("top-up: super_admin only, capped at $100, current month only", async () => {
+test("top-up in CREDITS: super_admin only, capped at 2,000, current month only", async () => {
   reset()
   const call = (body) => creditsRoute.POST(new Request("http://x/api/content-lab/credits", { method: "POST", body: JSON.stringify(body) }))
   state.user = member("client_admin", "ws-alpha")
-  assert.equal((await call({ workspaceId: "ws-alpha", usd: 5 })).status, 403)
+  assert.equal((await call({ workspaceId: "ws-alpha", credits: 100 })).status, 403)
   state.user = superAdmin
-  assert.equal((await call({ workspaceId: "ws-alpha", usd: 500 })).status, 400)
-  assert.equal((await call({ workspaceId: "ws-nope", usd: 5 })).status, 404)
-  const res = await call({ workspaceId: "ws-alpha", usd: 5 })
+  assert.equal((await call({ workspaceId: "ws-alpha", credits: 2001 })).status, 400)
+  assert.equal((await call({ workspaceId: "ws-alpha", usd: 5 })).status, 400, "dollars are no longer accepted")
+  assert.equal((await call({ workspaceId: "ws-nope", credits: 100 })).status, 404)
+  const res = await call({ workspaceId: "ws-alpha", credits: 100 })
   assert.equal(res.status, 200)
-  assert.equal(res.body.credits.availableMicros, 10_000_000)
+  assert.equal(res.body.credits.availableMicros, 10_000_000, "100 + 100 credits")
   assert.equal(creditsOf("ws-alpha").topUps.length, 1)
+})
+
+test("credits shown to people: 100 a month, 1.08 standard, 2.16 at 2K, 2 decimals", () => {
+  assert.equal(catalog.MONTHLY_CREDITS * catalog.MICROS_PER_CREDIT, policy.MONTHLY_ALLOWANCE_MICROS)
+  assert.equal(catalog.formatCredits(policy.MONTHLY_ALLOWANCE_MICROS), "100.00")
+  assert.equal(catalog.formatCreditPrice(catalog.costMicros(catalog.findModel("seedream-5-pro-std"), "1:1")), "1.08")
+  assert.equal(catalog.formatCreditPrice(catalog.costMicros(catalog.findModel("seedream-5-pro-hd"), "1:1")), "2.16")
+  assert.equal(catalog.formatCredits(5_000_000 - 54_000), "98.92")
+  assert.equal(catalog.formatCredits(5_000_000 - 3 * 108_000), "93.52")
+  // Odd override prices: balance rounds down, price rounds up.
+  assert.equal(catalog.formatCreditPrice(61_200), "1.23")
+  assert.equal(catalog.formatCredits(61_200), "1.22")
+  assert.equal(catalog.creditsToMicros(1.08), 54_000)
+  assert.equal(catalog.creditsToMicros(100), 5_000_000)
+})
+
+// ============================================================ submit timeout & idempotent retry
+
+test("submit timeout keeps the job, then a poll resends with the SAME key and it is charged once", async () => {
+  reset()
+  state.user = member("client_admin", "ws-alpha")
+  hf.submitQueue = [{ ok: false, kind: "timeout", detail: "timeout 55000ms" }]
+  const res = await post({ prompt: "olla en cocina", aspect: "1:1" })
+  assert.equal(res.status, 202)
+  assert.equal(res.body.submitPending, true)
+  const [job] = assetsOf("ws-alpha")
+  assert.equal(job.status, "processing")
+  assert.equal(job.submitAttempts, 1)
+  assert.equal(job.lastSubmitError, "timeout")
+  assert.equal(job.providerPath, "bytedance/seedream/v5.0/pro/text-to-image")
+  assert.equal(creditsOf("ws-alpha").reservations[job.id].micros, 54_000, "still reserved, not charged")
+  assert.equal(creditsOf("ws-alpha").spentMicros, 0)
+
+  // A poll 5 s later does not resend yet (15 s spacing).
+  await assets.refreshJob("ws-alpha", job.id, new Date(Date.now() + 5_000))
+  assert.equal(hf.submits.length, 1)
+
+  // 20 s later: resent, identical body and Idempotency-Key, shorter timeout.
+  const view = await assets.refreshJob("ws-alpha", job.id, new Date(Date.now() + 20_000))
+  assert.equal(view.status, "processing")
+  assert.equal(hf.submits.length, 2)
+  assert.equal(hf.submits[1].key, job.id)
+  assert.equal(hf.submits[0].key, job.id)
+  assert.deepEqual(hf.submits[1].input, hf.submits[0].input)
+  assert.equal(hf.submits[0].timeoutMs, undefined, "first call uses the adapter default (55 s)")
+  assert.equal(hf.submits[1].timeoutMs, 45_000)
+  assert.ok(store.get(`workspaces/ws-alpha/contentAssets/${job.id}`).providerStatusUrl)
+
+  hf.status = { ok: true, data: { state: "completed", imageUrls: ["https://cdn/out.jpg"], error: null } }
+  const done = await assets.refreshJob("ws-alpha", job.id, new Date(Date.now() + 40_000))
+  assert.equal(done.status, "ready")
+  assert.equal(creditsOf("ws-alpha").spentMicros, 54_000, "one image, one charge")
+  assert.deepEqual(creditsOf("ws-alpha").reservations, {})
+})
+
+test("5xx and 429 on submit are retried too; a permanent error on resend refunds", async () => {
+  reset()
+  state.user = member("client_admin", "ws-alpha")
+  hf.submitQueue = [{ ok: false, kind: "server", detail: "HTTP 503" }, { ok: false, kind: "bad_request", detail: "HTTP 422" }]
+  const res = await post({ prompt: "olla en cocina", aspect: "1:1" })
+  assert.equal(res.status, 202)
+  const [job] = assetsOf("ws-alpha")
+  const view = await assets.refreshJob("ws-alpha", job.id, new Date(Date.now() + 20_000))
+  assert.equal(view.status, "failed")
+  assert.equal(view.failureReason, "submit_failed")
+  assert.deepEqual(creditsOf("ws-alpha").reservations, {})
+  assert.equal(creditsOf("ws-alpha").spentMicros, 0)
+})
+
+test("after the 15-minute retry window the pending job is failed and refunded, without resending", async () => {
+  reset()
+  state.user = member("client_admin", "ws-alpha")
+  hf.submitQueue = [{ ok: false, kind: "timeout", detail: "t" }]
+  await post({ prompt: "olla en cocina", aspect: "1:1" })
+  const [job] = assetsOf("ws-alpha")
+  const view = await assets.refreshJob("ws-alpha", job.id, new Date(Date.now() + 16 * 60_000))
+  assert.equal(view.status, "failed")
+  assert.equal(hf.submits.length, 1)
+  assert.deepEqual(creditsOf("ws-alpha").reservations, {})
+})
+
+test("the daily cron never resends (it would not fit), it only expires pending submits", async () => {
+  reset()
+  state.user = member("client_admin", "ws-alpha")
+  hf.submitQueue = [{ ok: false, kind: "timeout", detail: "t" }]
+  await post({ prompt: "olla en cocina", aspect: "1:1" })
+  const [job] = assetsOf("ws-alpha")
+  await cleanup.runDailyCleanup({ appUrl: "https://x" }, new Date(Date.now() + 30_000))
+  assert.equal(hf.submits.length, 1)
+  assert.equal(store.get(`workspaces/ws-alpha/contentAssets/${job.id}`).status, "processing")
+  await cleanup.runDailyCleanup({ appUrl: "https://x" }, new Date(Date.now() + 20 * 60_000))
+  assert.equal(store.get(`workspaces/ws-alpha/contentAssets/${job.id}`).status, "failed")
+  assert.equal(hf.submits.length, 1)
 })
 
 // ============================================================ daily cleanup

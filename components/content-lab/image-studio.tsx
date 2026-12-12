@@ -19,7 +19,7 @@ import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { cn } from "@/lib/utils"
 import { t } from "@/lib/i18n"
 import { ASPECTS, type ContentAssetView, type ImageAspect } from "@/lib/content-lab/images/types"
-import { DEFAULT_MODEL_ID, formatUsd } from "@/lib/content-lab/images/catalog"
+import { DEFAULT_MODEL_ID, MONTHLY_CREDITS, formatCreditPrice, formatCredits } from "@/lib/content-lab/images/catalog"
 import {
   ApiError, downloadAsset, fetchAsset, fetchLibrary, patchAsset, removeAsset, startGeneration, topUp,
   uploadReferenceFile, useAssetObjectUrl, validateReferenceFile, type LibraryResponse,
@@ -91,7 +91,12 @@ export function ImageStudio({ workspaceId, isSuperAdmin }: { workspaceId: string
   )
   useEffect(() => {
     if (processingIds.length === 0) return
+    // A poll can take up to ~45 s while the server resends a pending submit;
+    // ticks never overlap.
+    let inFlight = false
     const timer = setInterval(async () => {
+      if (inFlight) return
+      inFlight = true
       let changed = false
       for (const id of processingIds) {
         try {
@@ -104,6 +109,7 @@ export function ImageStudio({ workspaceId, isSuperAdmin }: { workspaceId: string
           /* next tick */
         }
       }
+      inFlight = false
       if (changed) void reload()
     }, 5000)
     return () => clearInterval(timer)
@@ -173,6 +179,7 @@ export function ImageStudio({ workspaceId, isSuperAdmin }: { workspaceId: string
         referenceLabel: productLabel.trim(),
       })
       toast.success(m.started)
+      if (res.submitPending) toast.info(m.submitPending)
       if (res.referenceSaved === false) toast.warning(m.referenceNotSaved, { description: res.referenceError ? errorText(new ApiError(res.referenceError, 409)) : undefined })
       if (reference && !reference.fromProducts) clearReference()
       setTab("history")
@@ -220,7 +227,7 @@ export function ImageStudio({ workspaceId, isSuperAdmin }: { workspaceId: string
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                 <span className="font-medium">{m.credits}</span>
                 <span>
-                  <strong>{formatUsd(remaining)}</strong> {m.creditsOf} {formatUsd(total)}
+                  <strong>{formatCredits(remaining)}</strong> {m.creditsOf} {formatCredits(total)} {m.creditsUnit}
                   {approx > 0 && <span className="text-muted-foreground"> · {m.approxImages.replace("{n}", String(approx))}</span>}
                 </span>
               </div>
@@ -232,7 +239,7 @@ export function ImageStudio({ workspaceId, isSuperAdmin }: { workspaceId: string
               </div>
               <p className="text-xs text-muted-foreground">
                 {m.creditsRenew} {renewDate}. {m.creditsNoRollover}
-                {credits.reservedMicros > 0 && ` · ${formatUsd(credits.reservedMicros)} ${m.reserved}`}
+                {credits.reservedMicros > 0 && ` · ${formatCreditPrice(credits.reservedMicros)} ${m.creditsUnit} ${m.reserved}`}
               </p>
             </div>
           )}
@@ -280,14 +287,14 @@ export function ImageStudio({ workspaceId, isSuperAdmin }: { workspaceId: string
                   <SelectValue>
                     {(v: string) => {
                       const x = library.models.find((k) => k.id === v)
-                      return x ? `${x.label} · $${(x.priceMicros / 1_000_000).toFixed(3)} ${m.perImage}` : v
+                      return x ? `${x.label} · ${formatCreditPrice(x.priceMicros)} ${m.perImage}` : v
                     }}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {library.models.map((x) => (
                     <SelectItem key={x.id} value={x.id}>
-                      {x.label} · ${(x.priceMicros / 1_000_000).toFixed(3)} {m.perImage}
+                      {x.label} · {formatCreditPrice(x.priceMicros)} {m.perImage}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -365,7 +372,7 @@ export function ImageStudio({ workspaceId, isSuperAdmin }: { workspaceId: string
           <Button type="button" className="h-11 w-full sm:w-auto sm:self-end" disabled={disabled} onClick={() => void generate()}>
             {busy ? <Loader2 className="animate-spin" data-icon="inline-start" /> : <ImagePlus data-icon="inline-start" />}
             {busy ? m.generating : m.generate}
-            {model && !busy && <span className="opacity-80">· ${(model.priceMicros / 1_000_000).toFixed(3)}</span>}
+            {model && !busy && <span className="opacity-80">· {formatCreditPrice(model.priceMicros)} {m.creditsUnit}</span>}
           </Button>
 
           {isSuperAdmin && workspaceId && <TopUp workspaceId={workspaceId} onDone={reload} />}
@@ -612,11 +619,11 @@ function AssetCard({
 }
 
 function TopUp({ workspaceId, onDone }: { workspaceId: string; onDone: () => Promise<void> | void }) {
-  const [usd, setUsd] = useState("5")
+  const [amount, setAmount] = useState(String(MONTHLY_CREDITS))
   const [busy, setBusy] = useState(false)
   async function submit() {
-    const value = Number(usd)
-    if (!Number.isFinite(value) || value <= 0 || value > 100 || busy) return
+    const value = Math.round(Number(amount) * 100) / 100
+    if (!Number.isFinite(value) || value <= 0 || value > 2000 || busy) return
     setBusy(true)
     try {
       await topUp(workspaceId, value)
@@ -636,12 +643,12 @@ function TopUp({ workspaceId, onDone }: { workspaceId: string; onDone: () => Pro
           type="number"
           inputMode="decimal"
           min={1}
-          max={100}
+          max={2000}
           step={1}
-          value={usd}
-          aria-label={m.topUpUsd}
+          value={amount}
+          aria-label={m.topUpCredits}
           className="h-11 w-28 text-base sm:h-9 sm:text-sm"
-          onChange={(e) => setUsd(e.target.value)}
+          onChange={(e) => setAmount(e.target.value)}
         />
         <Button type="button" variant="outline" className="h-11 sm:h-9" disabled={busy} onClick={() => void submit()}>
           {busy && <Loader2 className="animate-spin" data-icon="inline-start" />}
