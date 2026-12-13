@@ -16,6 +16,8 @@ export interface OutboundEmail {
   subject: string
   text: string
   html: string
+  /** Optional Reply-To, e.g. the visitor who filled a contact form. */
+  replyTo?: string
 }
 
 export interface SendResult {
@@ -41,7 +43,14 @@ export async function sendEmail(mail: OutboundEmail): Promise<SendResult> {
         Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ from: process.env.EMAIL_FROM, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html }),
+      body: JSON.stringify({
+        from: process.env.EMAIL_FROM,
+        to: mail.to,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+        ...(mail.replyTo ? { reply_to: mail.replyTo } : {}),
+      }),
     })
     if (!res.ok) {
       console.error("[email] provider error", res.status, await res.text().catch(() => ""))
