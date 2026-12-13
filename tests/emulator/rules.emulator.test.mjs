@@ -496,3 +496,24 @@ test("without a claim, restoring works normally", async () => {
     }),
   )
 })
+
+/* ------------------------------------------- "Llamar después" (lista) */
+
+test("'Llamar después' (only nextFollowUpAt): admin, assistant and the assigned rep may; others may not", async () => {
+  await seedLead("FU1", { assignedToId: "u-tm" })
+  const when = new Date(Date.now() + 2 * 3600e3).toISOString()
+  // The exact write setNextFollowUp() performs.
+  await assertSucceeds(updateDoc(doc(asActor(ACTORS.distribuidora), "leads", "FU1"), { nextFollowUpAt: when }))
+  await assertSucceeds(updateDoc(doc(asActor(ACTORS.asistente), "leads", "FU1"), { nextFollowUpAt: null }))
+  await assertSucceeds(updateDoc(doc(asActor(ACTORS.telemarketing), "leads", "FU1"), { nextFollowUpAt: when }))
+  await assertSucceeds(updateDoc(doc(asActor(ACTORS.telemarketing), "leads", "FU1"), { nextFollowUpAt: null }))
+  // Shape is still enforced, and a foreign workspace stays out.
+  await assertFails(updateDoc(doc(asActor(ACTORS.distribuidora), "leads", "FU1"), { nextFollowUpAt: 123 }))
+  await assertFails(updateDoc(doc(asActor(ACTORS.outsider), "leads", "FU1"), { nextFollowUpAt: when }))
+})
+
+test("'Llamar después' is refused to a rep on a lead assigned to someone else", async () => {
+  await seedLead("FU2", { assignedToId: "u-eva" })
+  const when = new Date(Date.now() + 2 * 3600e3).toISOString()
+  await assertFails(updateDoc(doc(asActor(ACTORS.telemarketing), "leads", "FU2"), { nextFollowUpAt: when }))
+})

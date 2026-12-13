@@ -62,7 +62,10 @@ test("the UI hides score, temperature, sort and average while pending", () => {
   assert.match(badge, /if \(!LEAD_SCORING_ENABLED\) return null/, "TemperatureDot")
   assert.match(badge, /LEAD_SCORING_ENABLED && temperature &&/)
   const view = read("components/leads/leads-view.tsx")
-  assert.match(view, /DEFAULT_SORT: SortKey = LEAD_SCORING_ENABLED \? "score" : "recent"/)
+  // Default is the block work queue (owner decision, dic 2026), which never
+  // reads the stored placeholder; "Mayor puntaje" is offered only once real.
+  assert.match(view, /DEFAULT_SORT: SortKey = "priority"/)
+  assert.match(view, /LEAD_SCORING_ENABLED\s*\?\s*ALL_SORT_LABELS\s*:\s*\{ priority: ALL_SORT_LABELS\.priority, recent: ALL_SORT_LABELS\.recent \}/)
   assert.match(view, /\{LEAD_SCORING_ENABLED && \(\s*<Select value=\{temp\}/)
   const summary = read("components/pipeline/pipeline-summary.tsx")
   assert.match(summary, /LEAD_SCORING_ENABLED \? `\$\{avgScore\(leads\)\}` : "—"/)
