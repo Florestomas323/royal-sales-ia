@@ -7,6 +7,7 @@ import { LeadTypeSwitch } from "@/components/shared/lead-type-switch"
 import { DataErrorState } from "@/components/shared/data-error-state"
 import { DemoRowsNotice } from "@/components/shared/demo-data-badge"
 import { useLeads, useLeadTypeCounts, type LeadTypeFilter } from "@/lib/firebase/leads"
+import { useAppointments } from "@/lib/firebase/appointments"
 import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { initialWorkspaceFilter } from "@/lib/leads/workspace-switch"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -49,6 +50,9 @@ function LeadsLiveInner() {
     if (openLeadId) router.replace("/leads", { scroll: false })
   }, [openLeadId, router])
   const { leads, loading, error } = useLeads(leadType, workspaceFilter)
+  // Same query the calendar uses (rep pinned to their own meetings). A failure
+  // only means fewer meeting-based blocks; the list itself still works.
+  const { appointments } = useAppointments()
   // Re-count whenever the visible list or the active tab changes
   // (creation, deletion, normalization, tab switch).
   const { counts } = useLeadTypeCounts(`${leadType}:${workspaceFilter ?? "all"}:${leads.length}`, workspaceFilter)
@@ -79,6 +83,7 @@ function LeadsLiveInner() {
       ) : (
         <LeadsView
           leads={leads}
+          appointments={appointments}
           leadType={leadType}
           openLeadId={openLeadId}
           onOpenedLead={clearOpenLead}

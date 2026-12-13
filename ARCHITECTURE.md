@@ -245,6 +245,24 @@ Firebase sigue en plan Spark: **no** se usa Firebase Storage ni Cloud Functions.
 - **Retención V1.0:** generadas 30 días (TTL) con «Expira en X días»; referencia temporal se borra 24 h tras generar; Favoritos y Mis productos sin vencimiento (50 + 50, 500 MB); borrado manual inmediato sin papelera; workspace suspendido/eliminado se borra a los 30 días.
 - **Cron diario:** `vercel.json` → `/api/cron/content-assets` (requiere `CRON_SECRET`): avanza trabajos, borra vencidos, avisos 7/3/1 días por correo (si Resend está configurado) y purga de workspaces cancelados.
 
+## 5d. Cola de trabajo de Prospectos ("Prioridad", dic 2026)
+
+Decisión del dueño: la lista se ordena por **bloques**, no solo por puntaje, para que un prospecto nuevo nunca quede enterrado y una cita inminente tampoco. Lógica pura en `lib/lead-priority.ts`; **derivada en cada render, nunca escrita** en `lead.score` / `lead.temperature` (que siguen siendo el placeholder y `LEAD_SCORING_ENABLED` sigue en `false`).
+
+| Bloque | Condición | Orden interno |
+|---|---|---|
+| 1 Cita inminente | cita `scheduled` en ≤3 h, o pasada hace <12 h sin resultado | hora de la cita |
+| 2 Nuevos y reactivados | sin `lastContactAt` y en la primera columna, o `receivedAt` (reenvío) posterior al último contacto; entrada <48 h; sin "Llamar después" futuro; teléfono marcable | entrada más reciente primero |
+| 3 Compromisos de hoy | `nextFollowUpAt` vencido u hoy, cita en 3–24 h, cita sin resultado >12 h, no-show/cancelación <72 h | hora límite |
+| 4 Datos por corregir | sin teléfono marcable | entrada desc. |
+| 5 En trabajo | el resto | **puntaje derivado** desc. |
+| 6 Sin contactar | nunca contactado, entrada ≥48 h | entrada desc. |
+| 7 Cerrados | venta, no interesado, papelera | entrada desc. |
+
+Puntaje (solo bloque 5): avance = máx(etapa visible, cita) — nunca suma —; señales del prospecto (reenvío 35, preferencia de horario 20, ruleta 5; tope 50); × 0,5^(días sin evento / 21). Caliente ≥45, Tibio 20–44, Frío <20: **provisionales**, a calibrar con historial (`activities` + `appointments`). El esfuerzo del vendedor no suma puntos. "Respondió por WhatsApp" no existe todavía como dato.
+
+Botones rápidos en cada fila/tarjeta, todos con escrituras que las reglas ya aceptaban (sin cambios en `firestore.rules`): **Ya llamé** → `recordContact(lead, "call")`; **Llamar después** → `setNextFollowUp()` (solo `nextFollowUpAt`); **Fue cita** → `setAppointmentStatus(id, "completed")`, solo en citas ya iniciadas y si `canManageAppointment`. "Hoy" usa la zona horaria del dispositivo, no la del workspace.
+
 ## 6. Flujo de negocio (visión futura)
 
 El pipeline extremo a extremo que la arquitectura debe soportar:

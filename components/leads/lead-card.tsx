@@ -3,8 +3,11 @@
 import { useRef } from "react"
 import { toast } from "sonner"
 import { Archive, Building2, MessageCircle, Phone } from "lucide-react"
-import type { Lead, User } from "@/types"
-import { ScoreBadge, StageBadge } from "@/components/shared/score-badge"
+import type { Appointment, Lead, User } from "@/types"
+import { StageBadge } from "@/components/shared/score-badge"
+import { PriorityChip } from "@/components/leads/priority-chip"
+import { LeadQuickActions } from "@/components/leads/lead-quick-actions"
+import type { LeadPriority } from "@/lib/lead-priority"
 import { PlatformMark } from "@/components/shared/platform-badge"
 import { LeadTypeBadge } from "@/components/shared/lead-type-badge"
 import { Badge } from "@/components/ui/badge"
@@ -29,6 +32,9 @@ export function LeadCard({
   showType,
   workspaceName,
   onOpen,
+  priority,
+  now,
+  resultAppointment,
 }: {
   lead: Lead
   owner: User | undefined
@@ -36,6 +42,11 @@ export function LeadCard({
   /** Shown only when a super admin is viewing several workspaces at once. */
   workspaceName?: string
   onOpen: (lead: Lead) => void
+  /** Position in the work queue (lib/lead-priority.ts), derived by the list. */
+  priority: LeadPriority
+  now: number
+  /** Meeting that already started, target of "Fue cita". */
+  resultAppointment?: Appointment
 }) {
   const { membership, role } = useWorkspace()
   const contacting = useRef(false)
@@ -74,15 +85,15 @@ export function LeadCard({
       aria-label={`${t.leads.detail.openLead}: ${lead.name}`}
       className={cn("flex flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-colors active:bg-muted/60", lead.archived && "opacity-70")}
     >
-      {/* Nombre + puntuación */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+      {/* Nombre + qué hacer ahora (acción, o temperatura derivada en "En trabajo") */}
+      <div className="flex flex-col gap-1.5">
+        <div className="min-w-0">
           <p className="truncate text-base font-medium">{lead.name}</p>
           <p className="text-sm text-muted-foreground">
             {lead.phone || t.leads.detail.noPhone}
           </p>
         </div>
-        <ScoreBadge score={lead.score} temperature={lead.temperature} className="shrink-0" />
+        <PriorityChip priority={priority} now={now} />
       </div>
 
       {/* Fuente + tipo + etapa */}
@@ -158,6 +169,7 @@ export function LeadCard({
           onActivate={() => handleContact("call")}
         />
       </div>
+      <LeadQuickActions lead={lead} priority={priority} resultAppointment={resultAppointment} />
     </div>
   )
 }

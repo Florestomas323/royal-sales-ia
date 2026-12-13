@@ -175,6 +175,24 @@ export async function recordContact(
   await batch.commit()
 }
 
+/**
+ * "Llamar después": sets (ISO) or clears (null) the next follow-up.
+ *
+ * Writes ONLY `nextFollowUpAt`, a field the Rules already accept from an
+ * admin and from the Telemarketing rep the lead is assigned to
+ * (`repEditableFields`), validated as string-or-null. No activity is written:
+ * scheduling a reminder is not a contact, and no activity type describes it.
+ */
+export async function setNextFollowUp(
+  lead: Pick<Lead, "id">,
+  nextFollowUpAt: string | null,
+): Promise<void> {
+  if (nextFollowUpAt !== null && !Number.isFinite(Date.parse(nextFollowUpAt))) {
+    throw new Error("Fecha de seguimiento inválida")
+  }
+  await updateDoc(doc(leadsCol, lead.id), { nextFollowUpAt })
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Editing (Phase C)                                                          */
 /* -------------------------------------------------------------------------- */

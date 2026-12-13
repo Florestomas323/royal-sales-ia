@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import { Search, SlidersHorizontal, ArrowUpDown, Inbox, Building2, Archive, Trash2 } from "lucide-react"
-import type { Lead, LeadType, PipelineStage, Platform, LeadTemperature } from "@/types"
+import type { Appointment, Lead, LeadType, PipelineStage, Platform, LeadTemperature } from "@/types"
 import {
   Table,
   TableBody,
@@ -23,13 +23,15 @@ import {
 } from "@/components/ui/select"
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from "@/components/ui/empty"
 import { Badge } from "@/components/ui/badge"
-import { ScoreBadge, StageBadge } from "@/components/shared/score-badge"
+import { StageBadge } from "@/components/shared/score-badge"
 import { PlatformMark } from "@/components/shared/platform-badge"
 import { LeadTypeBadge } from "@/components/shared/lead-type-badge"
 import { LeadDetailSheet } from "@/components/leads/lead-detail-sheet"
 import { Button } from "@/components/ui/button"
 import { EmptyTrashDialog } from "@/components/leads/empty-trash-dialog"
 import { LeadCard } from "@/components/leads/lead-card"
+import { PriorityChip } from "@/components/leads/priority-chip"
+import { LeadQuickActions } from "@/components/leads/lead-quick-actions"
 import {
   LEAD_SCORING_ENABLED,
   STAGE_LABELS,
@@ -38,6 +40,12 @@ import {
   TEMPERATURE_LABELS,
 } from "@/lib/constants"
 import { displayStage, isActiveLead, leadTypeOf } from "@/lib/leads"
+import {
+  appointmentsByLead,
+  comparePriorityResults,
+  leadPriority,
+  type LeadPriority,
+} from "@/lib/lead-priority"
 import { t } from "@/lib/i18n"
 import {
   countArchivedIn,
@@ -49,22 +57,38 @@ import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { formatRelativeTime, initials } from "@/lib/format"
 import { cn } from "@/lib/utils"
 
-type SortKey = "score" | "recent"
+type SortKey = "priority" | "score" | "recent"
 
 /** The trigger must read "Puntaje", never the internal key "score". */
 const ALL_SORT_LABELS: Record<SortKey, string> = {
+  priority: t.leads.sortByPriority,
   score: t.leads.sortByScore,
   recent: t.leads.sortByRecent,
 }
 
 /**
- * Sorting by score is only offered once scoring is real: today every lead
- * holds the same placeholder, so "Mayor puntaje" would be an arbitrary order.
+ * Sorting by the STORED score is only offered once scoring is real: today
+ * every lead holds the same placeholder, so "Mayor puntaje" would be an
+ * arbitrary order. "Prioridad" never reads it (see lib/lead-priority.ts).
  */
 const SORT_LABELS: Partial<Record<SortKey, string>> = LEAD_SCORING_ENABLED
   ? ALL_SORT_LABELS
-  : { recent: ALL_SORT_LABELS.recent }
-const DEFAULT_SORT: SortKey = LEAD_SCORING_ENABLED ? "score" : "recent"
+  : { priority: ALL_SORT_LABELS.priority, recent: ALL_SORT_LABELS.recent }
+/** Owner decision (dic 2026): the work queue by blocks is the default order. */
+const DEFAULT_SORT: SortKey = "priority"
+
+/** Stable default so the appointment index is not rebuilt on every render. */
+const NO_APPOINTMENTS: Appointment[] = []
+
+/** Re-evaluates time-based blocks ("Nuevo · 20 min", 48 h window) every minute. */
+function useNow(intervalMs = 60_000): number {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), intervalMs)
+    return () => window.clearInterval(id)
+  }, [intervalMs])
+  return now
+}
 
 /**
  * Filter trigger: full width and 44px tall on phones (readable, tappable),
@@ -89,6 +113,7 @@ function useIsNarrow(): boolean {
 
 export function LeadsView({
   leads,
+  appointments = NO_APPOINTMENTS,
   leadType = "all",
   openLeadId = null,
   onOpenedLead,
@@ -96,6 +121,11 @@ export function LeadsView({
   onWorkspaceFilterChange,
 }: {
   leads: Lead[]
+  /**
+   * Meetings the person may read (useAppointments). They place a lead in
+   * "Cita inminente" / "Compromisos de hoy" and enable "Fue cita".
+   */
+  appointments?: Appointment[]
   /** Active type filter; drives which stages are offered and whether the Tipo column shows. */
   leadType?: LeadType | "all"
   /** Lead to open on arrival (e.g. `/leads?lead=<id>` from the global search). */
@@ -139,6 +169,7 @@ export function LeadsView({
   const [showArchived, setShowArchived] = useState(false)
   const [selected, setSelected] = useState<Lead | null>(null)
   const [open, setOpen] = useState(false)
+  const now = useNow()
 
   // Stage filter must belong to the visible pipeline(s).
   useEffect(() => {
@@ -194,6 +225,16 @@ export function LeadsView({
     [leads, showArchived],
   )
 
+  const apptsByLead = useMemo(() => appointmentsByLead(appointments), [appointments])
+  const apptsById = useMemo(() => new Map(appointments.map((a) => [a.id, a])), [appointments])
+
+  /** Derived on every render, never stored: see lib/lead-priority.ts. */
+  const priorities = useMemo(() => {
+    const map = new Map<string, LeadPriority>()
+    for (const l of scope) map.set(l.id, leadPriority(l, apptsByLead.get(l.id) ?? [], now))
+    return map
+  }, [scope, apptsByLead, now])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     const rows = scope.filter((l) => {
@@ -207,10 +248,35 @@ export function LeadsView({
       return true
     })
     return rows.sort((a, b) => {
+      if (sort === "priority") {
+        return comparePriorityResults(
+          { id: a.id, priority: priorities.get(a.id)! },
+          { id: b.id, priority: priorities.get(b.id)! },
+        )
+      }
       if (sort === "score") return b.score - a.score
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     })
-  }, [scope, query, stage, platform, temp, sort])
+  }, [scope, query, stage, platform, temp, sort, priorities])
+
+  /**
+   * Block headings ("Nuevos y reactivados · 3") only in the priority order:
+   * in any other order the blocks are interleaved and a heading would lie.
+   */
+  const blockCounts = useMemo(() => {
+    const counts = new Map<LeadPriority["block"], number>()
+    if (sort !== "priority") return counts
+    for (const l of filtered) {
+      const b = priorities.get(l.id)!.block
+      counts.set(b, (counts.get(b) ?? 0) + 1)
+    }
+    return counts
+  }, [filtered, priorities, sort])
+  const startsBlock = (index: number): boolean =>
+    sort === "priority" &&
+    (index === 0 || priorities.get(filtered[index].id)!.block !== priorities.get(filtered[index - 1].id)!.block)
+  const resultAppointmentOf = (p: LeadPriority): Appointment | undefined =>
+    p.resultAppointmentId ? apptsById.get(p.resultAppointmentId) : undefined
 
   const archivedCount = useMemo(() => leads.filter((l) => !isActiveLead(l)).length, [leads])
 
@@ -450,16 +516,26 @@ export function LeadsView({
         <>
         {/* Móvil: tarjetas con toda la información y acciones reales */}
         <div className="flex flex-col gap-3 md:hidden">
-          {filtered.map((lead) => (
-            <LeadCard
-              key={lead.id}
-              lead={lead}
-              owner={usersMap[lead.assignedToId]}
-              showType={leadType === "all"}
-              workspaceName={showWorkspaceColumn ? workspaceNames[lead.workspaceId] : undefined}
-              onOpen={openLead}
-            />
-          ))}
+          {filtered.map((lead, index) => {
+            const priority = priorities.get(lead.id)!
+            return (
+              <div key={lead.id} className="flex flex-col gap-3">
+                {startsBlock(index) && (
+                  <BlockHeading block={priority.block} count={blockCounts.get(priority.block) ?? 0} />
+                )}
+                <LeadCard
+                  lead={lead}
+                  owner={usersMap[lead.assignedToId]}
+                  showType={leadType === "all"}
+                  workspaceName={showWorkspaceColumn ? workspaceNames[lead.workspaceId] : undefined}
+                  onOpen={openLead}
+                  priority={priority}
+                  now={now}
+                  resultAppointment={resultAppointmentOf(priority)}
+                />
+              </div>
+            )
+          })}
         </div>
 
         {/* Escritorio / tablet: tabla completa */}
@@ -476,19 +552,28 @@ export function LeadsView({
                 )}
                 <TableHead>{t.leads.table.source}</TableHead>
                 <TableHead>{t.leads.table.stage}</TableHead>
-                <TableHead className="text-right">{t.leads.table.score}</TableHead>
+                <TableHead>{t.leads.table.priority}</TableHead>
                 <TableHead className="hidden lg:table-cell">{t.leads.table.owner}</TableHead>
                 <TableHead className="hidden text-right sm:table-cell">
                   {t.leads.table.received}
                 </TableHead>
+                <TableHead className="text-right">{t.leads.table.actions}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((lead) => {
+              {filtered.map((lead, index) => {
                 const rep = usersMap[lead.assignedToId]
+                const priority = priorities.get(lead.id)!
                 return (
+                  <Fragment key={lead.id}>
+                  {startsBlock(index) && (
+                    <TableRow className="bg-muted/40 hover:bg-muted/40">
+                      <TableCell colSpan={99} className="py-1.5">
+                        <BlockHeading block={priority.block} count={blockCounts.get(priority.block) ?? 0} />
+                      </TableCell>
+                    </TableRow>
+                  )}
                   <TableRow
-                    key={lead.id}
                     onClick={() => openLead(lead)}
                     className="cursor-pointer"
                   >
@@ -527,8 +612,8 @@ export function LeadsView({
                     <TableCell>
                       <StageBadge stage={displayStage(lead)} />
                     </TableCell>
-                    <TableCell className="text-right">
-                      <ScoreBadge score={lead.score} temperature={lead.temperature} className="justify-end" />
+                    <TableCell className="max-w-56">
+                      <PriorityChip priority={priority} now={now} />
                     </TableCell>
                     <TableCell className="hidden lg:table-cell">
                       {rep && (
@@ -546,7 +631,16 @@ export function LeadsView({
                     <TableCell className="hidden text-right text-xs text-muted-foreground sm:table-cell">
                       {formatRelativeTime(lead.createdAt)}
                     </TableCell>
+                    <TableCell className="text-right">
+                      <LeadQuickActions
+                        lead={lead}
+                        priority={priority}
+                        resultAppointment={resultAppointmentOf(priority)}
+                        className="justify-end"
+                      />
+                    </TableCell>
                   </TableRow>
+                  </Fragment>
                 )
               })}
             </TableBody>
@@ -557,5 +651,14 @@ export function LeadsView({
 
       <LeadDetailSheet lead={selected} open={open} onOpenChange={setOpen} />
     </div>
+  )
+}
+
+function BlockHeading({ block, count }: { block: LeadPriority["block"]; count: number }) {
+  return (
+    <p className="px-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+      {t.leads.priority.blockTitles[block]}
+      <span className="ml-1.5 font-normal tabular-nums">· {count}</span>
+    </p>
   )
 }
