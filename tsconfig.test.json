@@ -65,7 +65,11 @@
     "app/api/content-lab/assets/[id]/file/route.ts",
     "app/api/content-lab/assets/references/route.ts",
     "app/api/content-lab/credits/route.ts",
-    "app/api/cron/content-assets/route.ts"
+    "app/api/cron/content-assets/route.ts",
+    "lib/contact/inquiry.ts",
+    "lib/contact/inquiry-server.ts",
+    "app/api/contact/route.ts"
   ],
   "exclude": ["node_modules"]
 }
+

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { Sparkles, TrendingUp, Users } from "lucide-react"
 
 import { AuthForm } from "@/components/auth/auth-form"
+import { ContactRequest } from "@/components/auth/contact-request"
 import { BrandMark } from "@/components/shared/brand-mark"
 import { useAuth } from "@/lib/firebase/auth-context"
 import { t } from "@/lib/i18n"
@@ -82,6 +83,9 @@ export default function LoginPage() {
           </div>
 
           <AuthForm />
+
+          {/* Separate form, outside AuthForm: never interferes with sign-in or invitations. */}
+          <ContactRequest />
         </div>
       </div>
     </div>
