@@ -256,7 +256,7 @@ export function LeadAiAssistant({
         {SUGGESTIONS.map((s) => (
           <Badge
             key={s.intent}            variant="outline"
-            variant="outline"
+          
             aria-disabled={loading}
             className={cn(
               "cursor-pointer gap-1 border-primary/30 bg-background font-normal hover:bg-primary/5",
