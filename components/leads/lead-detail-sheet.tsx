@@ -424,7 +424,7 @@ function LeadDetailSheetInner({ lead, open, onOpenChange }: LeadDetailSheetProps
         <ScrollArea className="min-h-0 flex-1">
           <div className="flex min-w-0 flex-col gap-5 p-4 sm:p-5">
             {/* Read-only while archived: its actions write to the lead. */}
-            {!archived && <LeadAiAssistant lead={lead} />}
+            {!archived && (<LeadAiAssistant key={lead.id} lead={lead} actor={actor} canAddNote={Boolean(actor && canEdit)} />)}
 
             <Tabs defaultValue="details">
               <TabsList className="w-full">

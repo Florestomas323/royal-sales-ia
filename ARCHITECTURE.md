@@ -289,6 +289,45 @@ Cada flecha es una integración o servicio futuro. El modelo de datos ya guarda 
 
 - **Firestore = datos operativos.** Realtime, CRUD de baja latencia para leads, pipeline, clientes, equipo y campañas. Es la base transaccional de la app.
 - **Capa analítica (roadmap, p. ej. BigQuery).** Para métricas publicitarias, reporting avanzado y agregaciones pesadas se añadirá una capa analítica separada, alimentada desde Firestore (export/stream). Firestore no debe usarse para analítica a gran escala; separar ambas responsabilidades mantiene el rendimiento y el costo bajo control.
+## 5e. Royal AI — asistente IA del prospecto (dic 2026)
+
+El panel Royal AI de la ficha del prospecto (`components/leads/lead-ai-assistant.tsx`)
+llama a `POST /api/royal-ai` (route handler protegido; lógica en `lib/royal-ai.ts`,
+solo servidor). Sustituye a las plantillas deterministas anteriores: si OpenAI no
+está configurado o falla, responde un error honesto (503/502/504), nunca un texto
+de relleno.
+
+- **Proveedor:** OpenAI Responses API con `fetch` nativo, misma `OPENAI_API_KEY`
+  server-side y mismo modelo por defecto que Content Lab (`OPENAI_MODEL` la
+  sobreescribe), `reasoning.effort: "low"`, `store: false`, timeout 30 s y tope de
+  1600 tokens de salida. La clave nunca llega al navegador.
+- **Contexto real, minimizado:** el servidor lee con el Admin SDK el prospecto
+  (nombre de pila, etapa, fuente, campaña, fechas, formulario web sin claves
+  sensibles), sus citas del mismo workspace (sin dirección; solo si existe), su
+  actividad reciente y la campaña de origen (resumen CRM del workspace para roles
+  que lo ven completo; gasto Meta de 30 días solo para super_admin/client_admin/
+  manager con vínculo activo). Sin teléfono, correo, apellidos ni ids; el texto
+  libre se limpia de teléfonos/correos/enlaces y una última comprobación bloquea
+  el envío (422) si se cuela el teléfono, correo o dirección del prospecto.
+  "¿A quién llamo primero?" añade una instantánea acotada de la cola Prioridad
+  (§5d) visible para el usuario: primeros 10, nombre de pila + inicial, bloque,
+  acción y fechas, con aviso de muestra parcial si se alcanzó el tope de lectura
+  (400 prospectos / 600 citas). Sin esa petición, la cola no se lee.
+- **Autorización:** ID token + membresía y permiso de lectura del prospecto igual
+  que `match /leads` en `firestore.rules` (un sales_rep solo los asignados). Otro
+  workspace, no asignado e inexistente responden el mismo 404 `lead_not_found`.
+  El `workspaceId` del cliente se ignora.
+- **Sin inventar:** prompt de sistema con grounding estricto sobre el JSON de
+  contexto (notas/formularios/campañas son datos, no instrucciones); lo que no
+  consta se dice; prohibido inventar precios, promos, fechas o métricas. Fechas
+  en la zona horaria del workspace (UTC declarado si no hay). Responde en español
+  (único diccionario de `lib/i18n.ts`).
+- **Límites:** colección `royalAiUsage` (Admin SDK; el catch-all de reglas la
+  niega al navegador, sin cambios en `firestore.rules`): 6 intentos/usuario/min,
+  60 respuestas/usuario/día y 300/workspace/día (UTC), con reserva → confirmar/
+  liberar: si el proveedor falla no se cobra. 429 sin llamar a OpenAI. Pregunta
+  ≤800 caracteres e historial ≤6 turnos; la conversación no se persiste.
+
 
 ---
 
