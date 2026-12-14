@@ -75,8 +75,8 @@ test("the UI hides score, temperature, sort and average while pending", () => {
 
 test("Royal AI never quotes the placeholder score or temperature", () => {
   const ai = read("components/leads/lead-ai-assistant.tsx")
-  assert.doesNotMatch(ai, /^\s*lead\.score,\s*$/m)
-  assert.match(ai, /LEAD_SCORING_ENABLED \? lead\.score : null/)
-  const i18n = read("lib/i18n.ts")
-  assert.match(i18n, /score === null\s*\?\s*`Mejor siguiente paso/)
+  assert.doesNotMatch(ai, /lead\.score|lead\.temperature/)
+  const server = read("lib/royal-ai.ts")
+  assert.doesNotMatch(server, /lead\.score|lead\.temperature|TEMPERATURE_LABELS/)
+   
 })
