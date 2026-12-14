@@ -22,6 +22,7 @@
     "lib/leads.ts",
     "lib/lead-dedup.ts",
     "lib/lead-priority.ts",
+    
     "lib/website-lead-status.ts",
     "app/api/meta/ad-preview/route.ts",
     "lib/meta/campaign-links.ts",
@@ -60,7 +61,9 @@
     "lib/content-lab/images/cleanup.ts",
     "lib/content-lab/images/route-auth.ts",
     "lib/server/cron-auth.ts",
-    "app/api/content-lab/images/route.ts",
+    "lib/royal-ai.ts",
+    "app/api/royal-ai/route.ts",
+    "components/leads/lead-ai-assistant.tsx",    "app/api/content-lab/images/route.ts",
     "app/api/content-lab/assets/route.ts",
     "app/api/content-lab/assets/[id]/route.ts",
     "app/api/content-lab/assets/[id]/file/route.ts",
