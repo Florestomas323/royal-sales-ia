@@ -433,45 +433,18 @@ export const t = {
 
   ai: {
     name: 'Royal AI',
-    refreshed: 'Recomendaciones actualizadas hace unos minutos',
+    intro: 'Pregúntame por este prospecto o usa un atajo. Respondo solo con sus datos registrados (etapa, citas, actividad y campaña) y te digo cuando algo no consta.', thinking: 'Royal AI está pensando...', retry: 'Reintentar', useInNote: 'Usar en nota', noteSave: 'Guardar nota', disclaimer: 'Royal AI puede equivocarse: revisa antes de enviar.', sessionOnly: 'La conversación no se guarda.',
     assistant: 'Asistente Royal AI',
-    assistantSubtitle: 'Coaching para este prospecto',
+    assistantSubtitle: 'Coaching con datos reales de este prospecto',
     inputPlaceholder: 'Pregúntale a Royal AI sobre este prospecto...',
     suggestions: {
-      whatsapp: 'Redacta un mensaje de WhatsApp',
-      nextAction: '¿Cuál es la mejor siguiente acción?',
-      objection: 'Manejar objeción de precio',
+      callPriority: '¿A quién llamo primero?', summary: 'Resume este prospecto', whatsapp: 'Redacta un mensaje de WhatsApp',
+      nextStep: '¿Cuál es la mejor siguiente acción?', appointmentPrep: 'Prepárame para la cita',
+      objection: 'Manejar objeción de precio', campaign: '¿Qué dice su campaña?', }, errors: { ai_not_configured: 'Royal AI no está disponible: la IA no está configurada en el servidor. Avísale al administrador.', quota_user_minute: 'Vas muy rápido. Espera un minuto y vuelve a intentarlo.', quota_user_day: 'Llegaste a tu límite diario de Royal AI. Se reinicia mañana.', quota_workspace_day: 'Tu equipo llegó al límite diario de Royal AI. Se reinicia mañana.', ai_timeout: 'La IA tardó demasiado en responder. Inténtalo de nuevo.', ai_provider_busy: 'El proveedor de IA está saturado en este momento. Inténtalo en unos minutos.', ai_provider_auth: 'El proveedor de IA rechazó la credencial del servidor. Avísale al administrador.', ai_provider_error: 'El proveedor de IA falló. Inténtalo de nuevo.', ai_refused: 'La IA no quiso responder a esa solicitud. Reformúlala.', ai_invalid_response: 'La IA devolvió una respuesta vacía o incompleta. Inténtalo de nuevo.', lead_not_found: 'No tienes acceso a este prospecto.', lead_archived: 'Este prospecto está archivado.', message_too_long: 'Tu pregunta es demasiado larga. Resúmela un poco.', pii_blocked: 'Por privacidad no se envió: quita teléfonos, correos o direcciones de tu pregunta.', session: 'Tu sesión no es válida. Vuelve a iniciar sesión.', network: 'No hay conexión con el servidor. Revisa tu internet e inténtalo de nuevo.', generic: 'Royal AI no pudo responder. Inténtalo de nuevo.', },
     },
-    prompts: {
-      whatsapp: 'Redacta un mensaje de WhatsApp para abrir la conversación',
-      nextAction: '¿Cuál es la mejor siguiente acción para este prospecto?',
-      objection: '¿Cómo manejo una objeción de precio?',
-    },
-    replies: {
-      whatsapp: (first: string, campaign: string) =>
-        `¡Hola ${first}! Gracias por tu interés desde ${campaign}. Me encantaría mostrarte cómo podemos ayudarte, ¿tienes 10 minutos hoy o mañana para una llamada rápida?`,
-      objection: (first: string, value: string) =>
-        `${first} probablemente es sensible al precio. Habla del resultado, no del costo: ancla la conversación en el valor de ${value} que está en juego y luego ofrece una opción de entrada. Pregúntale qué resultado haría que esto fuera un sí claro.`,
-      nextAction: (first: string, action: string, stage: string, score: number | null) =>
-        score === null
-          ? `Mejor siguiente paso para ${first}: ${action}. Está en la etapa "${stage}".`
-          : `Mejor siguiente paso para ${first}: ${action}. Está en la etapa "${stage}" con un puntaje de ${score}/100 — muévete rápido mientras la intención está alta.`,
-      summary: (
-        first: string,
-        score: number | null,
-        campaign: string,
-        temperature: string | null,
-        action: string,
-      ) =>
-        score === null || temperature === null
-          ? `${first} llegó desde ${campaign || 'una fuente sin campaña'}. Siguiente paso: ${action}.`
-          : `${first} obtuvo ${score}/100 desde ${campaign}. Se ve ${temperature}. Yo haría esto: ${action}, y mencionaría el creativo con el que interactuó para mantener el contexto fresco.`,
-    },
-  },
-
+  
   campaigns: {
-    ads: {
-      title: 'Anuncios de la campaña',
+      ads: { title: 'Anuncios de la campaña',
       description: 'Anuncios sincronizados directamente desde Meta Ads.',
       loading: 'Cargando anuncios desde Meta…',
       empty: 'Esta campaña todavía no tiene anuncios.',
