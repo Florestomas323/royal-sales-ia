@@ -54,7 +54,7 @@ export default function HomePage() {
       <header className="mx-auto flex w-full max-w-6xl items-center justify-between px-6 py-6">
         <div className="flex items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/royal-logo.png" alt="Royal Sales IA" className="h-10 w-10 rounded-full" />
+          <img src="/royal-sales-icon.png" alt="Royal Sales IA" className="h-10 w-10 rounded-full" />
           <span className="text-lg font-bold tracking-tight">Royal Sales IA</span>
         </div>
         <nav className="flex items-center gap-3 text-sm font-medium">
