@@ -4,15 +4,30 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Planes · Royal Sales IA",
   description:
-    "Planes de Royal Sales IA: marketing y ventas con inteligencia artificial para tu negocio.",
+    "Planes de Royal Sales IA: iniciación $800, plan Base $297/mes y plan Premium $397/mes.",
 };
 
 const INSTAGRAM_URL = "https://www.instagram.com/royalsalesia/";
 
 const PLANS = [
   {
-    name: "Esencial",
+    name: "Iniciación",
+    price: "$800",
+    period: "",
+    tagline: "Puesta en marcha de tu espacio en Royal Sales IA.",
+    features: [
+      "Configuración inicial de tu espacio",
+      "Alta y configuración de tu cuenta",
+      "Puesta en marcha de la plataforma",
+      "Acompañamiento en el arranque",
+    ],
+    featured: false,
+    cta: "Quiero empezar",
+  },
+  {
+    name: "Base",
     price: "$297",
+    period: "/mes",
     tagline: "Para empezar a vender con IA.",
     features: [
       "Centro de mando de marketing y ventas",
@@ -21,30 +36,22 @@ const PLANS = [
       "Calendario de publicaciones",
     ],
     featured: false,
-  },
-  {
-    name: "Profesional",
-    price: "$397",
-    tagline: "Para negocios que quieren crecer más rápido.",
-    features: [
-      "Todo lo del plan Esencial",
-      "Campañas y automatizaciones",
-      "Bandeja de entrada unificada",
-      "Reportes y analítica de resultados",
-    ],
-    featured: true,
+    cta: "Quiero el plan Base",
   },
   {
     name: "Premium",
-    price: "$800",
+    price: "$397",
+    period: "/mes",
     tagline: "La experiencia completa de Royal Sales IA.",
     features: [
-      "Todo lo del plan Profesional",
+      "Todo lo del plan Base",
+      "Campañas y automatizaciones",
+      "Bandeja de entrada unificada",
+      "Reportes y analítica de resultados",
       "Agentes de IA para ventas y seguimiento",
-      "Automatización avanzada de procesos",
-      "Acompañamiento prioritario",
     ],
-    featured: false,
+    featured: true,
+    cta: "Quiero el plan Premium",
   },
 ];
 
@@ -112,7 +119,8 @@ export default function HomePage() {
           Nuestros planes
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-center text-muted-foreground">
-          Elige el plan que mejor se adapta a tu negocio y empieza hoy.
+          Iniciación de $800 y planes mensuales desde $297/mes. Elige el que mejor se adapta a tu
+          negocio y empieza hoy.
         </p>
         <div className="mt-10 grid gap-6 md:grid-cols-3">
           {PLANS.map((plan) => (
@@ -128,10 +136,19 @@ export default function HomePage() {
                 <span className="mb-4 w-fit rounded-full bg-primary px-3 py-1 text-xs font-bold uppercase tracking-wide text-primary-foreground">
                   Más popular
                 </span>
-              ) : null}
+              ) : (
+                <span aria-hidden="true" className="mb-4 block h-[26px]" />
+              )}
               <h3 className="text-xl font-bold">{plan.name}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{plan.tagline}</p>
-              <p className="mt-6 text-5xl font-extrabold tracking-tight">{plan.price}</p>
+              <p className="mt-1 min-h-10 text-sm text-muted-foreground">{plan.tagline}</p>
+              <p className="mt-6 text-5xl font-extrabold tracking-tight">
+                {plan.price}
+                {plan.period ? (
+                  <span className="text-lg font-semibold text-muted-foreground">
+                    {plan.period}
+                  </span>
+                ) : null}
+              </p>
               <ul className="mt-6 flex-1 space-y-3 text-sm">
                 {plan.features.map((feature) => (
                   <li key={feature} className="flex gap-2">
@@ -152,7 +169,7 @@ export default function HomePage() {
                     : "border border-border hover:border-primary hover:text-primary"
                 }`}
               >
-                Quiero el plan {plan.name}
+                {plan.cta}
               </a>
             </article>
           ))}
