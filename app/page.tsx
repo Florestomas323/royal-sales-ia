@@ -4,7 +4,7 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Planes · Royal Sales IA",
   description:
-    "Planes de Royal Sales IA: iniciación $800, plan Base $297/mes y plan Premium $397/mes.",
+    "Espacio de planes de Royal Sales IA: iniciación $800, plan Base $297/mes y plan Premium $397/mes.",
 };
 
 const INSTAGRAM_URL = "https://www.instagram.com/royalsalesia/";
@@ -55,6 +55,63 @@ const PLANS = [
   },
 ];
 
+const COMPARISON: { label: string; base: boolean; premium: boolean }[] = [
+  { label: "Centro de mando de marketing y ventas", base: true, premium: true },
+  { label: "CRM y gestión de prospectos", base: true, premium: true },
+  { label: "Contenido con inteligencia artificial", base: true, premium: true },
+  { label: "Calendario de publicaciones", base: true, premium: true },
+  { label: "Campañas y automatizaciones", base: false, premium: true },
+  { label: "Bandeja de entrada unificada", base: false, premium: true },
+  { label: "Reportes y analítica de resultados", base: false, premium: true },
+  { label: "Agentes de IA para ventas y seguimiento", base: false, premium: true },
+];
+
+const STEPS = [
+  {
+    title: "Escríbenos por Instagram",
+    body: "Cuéntanos de tu negocio en @royalsalesia y te ayudamos a elegir entre el plan Base y el plan Premium.",
+  },
+  {
+    title: "Iniciación de $800",
+    body: "Configuramos tu espacio, tu cuenta y la puesta en marcha de la plataforma para que empieces sin fricción.",
+  },
+  {
+    title: "Tu plan mensual",
+    body: "Base por $297/mes o Premium por $397/mes. Entras a tu centro de mando y empiezas a vender con IA.",
+  },
+];
+
+const FAQS = [
+  {
+    q: "¿La iniciación es aparte del plan mensual?",
+    a: "Sí. La iniciación es de $800 y cubre la configuración inicial de tu espacio. Después eliges tu plan mensual: Base $297/mes o Premium $397/mes.",
+  },
+  {
+    q: "¿Qué plan me conviene, Base o Premium?",
+    a: "Base es ideal para empezar con tu CRM, contenido y calendario. Premium suma campañas, automatizaciones, bandeja unificada, reportes y agentes de IA para crecer más rápido.",
+  },
+  {
+    q: "¿Cómo empiezo?",
+    a: "Escríbenos por Instagram a @royalsalesia con el plan que quieres y te guiamos en la iniciación y el acceso a tu espacio.",
+  },
+  {
+    q: "Ya tengo cuenta, ¿dónde entro?",
+    a: "Inicia sesión desde el botón “Iniciar sesión” y entrarás directo a tu centro de mando.",
+  },
+];
+
+function Mark({ included }: { included: boolean }) {
+  return included ? (
+    <span aria-label="Incluido" className="font-bold text-primary">
+      ✓
+    </span>
+  ) : (
+    <span aria-label="No incluido" className="text-muted-foreground">
+      —
+    </span>
+  );
+}
+
 export default function HomePage() {
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -64,9 +121,15 @@ export default function HomePage() {
           <img src="/royal-sales-icon.png" alt="Royal Sales IA" className="h-10 w-10 rounded-full" />
           <span className="text-lg font-bold tracking-tight">Royal Sales IA</span>
         </div>
-        <nav className="flex items-center gap-3 text-sm font-medium">
+        <nav className="flex items-center gap-4 text-sm font-medium">
           <a href="#planes" className="hidden hover:text-primary sm:inline">
             Planes
+          </a>
+          <a href="#comparativa" className="hidden hover:text-primary md:inline">
+            Comparativa
+          </a>
+          <a href="#preguntas" className="hidden hover:text-primary md:inline">
+            Preguntas
           </a>
           <a
             href={INSTAGRAM_URL}
@@ -85,36 +148,38 @@ export default function HomePage() {
         </nav>
       </header>
 
-      <section className="mx-auto w-full max-w-6xl px-6 pb-16 pt-10 text-center sm:pt-16">
-        <p className="text-sm font-semibold uppercase tracking-[0.25em] text-primary">
-          Marketing &amp; Sales OS
-        </p>
-        <h1 className="mx-auto mt-4 max-w-3xl text-4xl font-extrabold tracking-tight sm:text-6xl">
-          Vende más con inteligencia artificial
-        </h1>
-        <p className="mx-auto mt-5 max-w-2xl text-base text-muted-foreground sm:text-lg">
-          Royal Sales IA reúne tu CRM, tus campañas, tu contenido y tus automatizaciones en un
-          solo centro de mando.
-        </p>
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          <a
-            href="#planes"
-            className="rounded-full bg-primary px-6 py-3 font-semibold text-primary-foreground transition hover:opacity-90"
-          >
-            Ver planes
-          </a>
-          <a
-            href={INSTAGRAM_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="rounded-full border border-border px-6 py-3 font-semibold transition hover:border-primary hover:text-primary"
-          >
-            @royalsalesia en Instagram
-          </a>
+      <section className="bg-gradient-to-br from-blue-800 via-blue-600 to-indigo-600 text-white">
+        <div className="mx-auto w-full max-w-6xl px-6 py-16 text-center sm:py-20">
+          <p className="text-sm font-semibold uppercase tracking-[0.25em] text-blue-100">
+            Marketing &amp; Sales OS · Espacio de planes
+          </p>
+          <h1 className="mx-auto mt-4 max-w-3xl text-4xl font-extrabold tracking-tight sm:text-6xl">
+            Vende más con inteligencia artificial
+          </h1>
+          <p className="mx-auto mt-5 max-w-2xl text-base text-blue-50 sm:text-lg">
+            Royal Sales IA reúne tu CRM, tus campañas, tu contenido y tus automatizaciones en un
+            solo centro de mando. Iniciación de $800 y planes mensuales desde $297/mes.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <a
+              href="#planes"
+              className="rounded-full bg-white px-6 py-3 font-semibold text-blue-700 transition hover:bg-blue-50"
+            >
+              Ver planes
+            </a>
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full border border-white/60 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
+            >
+              @royalsalesia en Instagram
+            </a>
+          </div>
         </div>
       </section>
 
-      <section id="planes" className="mx-auto w-full max-w-6xl scroll-mt-10 px-6 pb-20">
+      <section id="planes" className="mx-auto w-full max-w-6xl scroll-mt-10 px-6 py-16 sm:py-20">
         <h2 className="text-center text-3xl font-extrabold tracking-tight sm:text-4xl">
           Nuestros planes
         </h2>
@@ -173,6 +238,101 @@ export default function HomePage() {
               </a>
             </article>
           ))}
+        </div>
+      </section>
+
+      <section id="comparativa" className="border-y border-border bg-card/50">
+        <div className="mx-auto w-full max-w-4xl scroll-mt-10 px-6 py-16 sm:py-20">
+          <h2 className="text-center text-3xl font-extrabold tracking-tight">
+            Comparativa de planes
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-center text-muted-foreground">
+            Ambos planes mensuales se activan con la iniciación de $800.
+          </p>
+          <div className="mt-10 overflow-x-auto rounded-3xl border border-border bg-card shadow-sm">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-border">
+                  <th className="px-6 py-4 font-semibold">Incluye</th>
+                  <th className="px-6 py-4 text-center font-semibold">
+                    Base
+                    <span className="block text-base font-extrabold">$297/mes</span>
+                  </th>
+                  <th className="px-6 py-4 text-center font-semibold">
+                    Premium
+                    <span className="block text-base font-extrabold text-primary">$397/mes</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {COMPARISON.map((row) => (
+                  <tr key={row.label} className="border-b border-border last:border-0">
+                    <td className="px-6 py-3">{row.label}</td>
+                    <td className="px-6 py-3 text-center">
+                      <Mark included={row.base} />
+                    </td>
+                    <td className="px-6 py-3 text-center">
+                      <Mark included={row.premium} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section className="mx-auto w-full max-w-6xl px-6 py-16 sm:py-20">
+        <h2 className="text-center text-3xl font-extrabold tracking-tight">Cómo empezar</h2>
+        <div className="mt-10 grid gap-6 md:grid-cols-3">
+          {STEPS.map((step, i) => (
+            <article key={step.title} className="rounded-3xl border border-border bg-card p-8 shadow-sm">
+              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-lg font-extrabold text-primary-foreground">
+                {i + 1}
+              </span>
+              <h3 className="mt-4 text-lg font-bold">{step.title}</h3>
+              <p className="mt-2 text-sm text-muted-foreground">{step.body}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="preguntas" className="mx-auto w-full max-w-3xl scroll-mt-10 px-6 pb-16 sm:pb-20">
+        <h2 className="text-center text-3xl font-extrabold tracking-tight">Preguntas frecuentes</h2>
+        <div className="mt-10 space-y-4">
+          {FAQS.map((faq) => (
+            <details key={faq.q} className="rounded-2xl border border-border bg-card px-6 py-4 shadow-sm">
+              <summary className="cursor-pointer font-semibold">{faq.q}</summary>
+              <p className="mt-2 text-sm text-muted-foreground">{faq.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
+
+      <section className="bg-gradient-to-br from-blue-800 via-blue-600 to-indigo-600 text-white">
+        <div className="mx-auto w-full max-w-4xl px-6 py-16 text-center">
+          <h2 className="text-3xl font-extrabold tracking-tight sm:text-4xl">
+            Tu espacio de ventas con IA te espera
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-blue-50">
+            Iniciación $800 · Base $297/mes · Premium $397/mes. Escríbenos y empieza hoy.
+          </p>
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
+            <a
+              href={INSTAGRAM_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full bg-white px-6 py-3 font-semibold text-blue-700 transition hover:bg-blue-50"
+            >
+              Hablar por Instagram
+            </a>
+            <Link
+              href="/login"
+              className="rounded-full border border-white/60 px-6 py-3 font-semibold text-white transition hover:bg-white/10"
+            >
+              Iniciar sesión
+            </Link>
+          </div>
         </div>
       </section>
 
