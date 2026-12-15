@@ -54,7 +54,7 @@ export const MVP_HIDDEN: ReadonlySet<string> = new Set([
 const allNavSections: NavSection[] = [
   {
     label: t.nav.sections.overview,
-    items: [{ label: t.nav.items.commandCenter, href: '/', icon: LayoutDashboard }],
+    items: [{ label: t.nav.items.commandCenter, href: '/panel', icon: LayoutDashboard }],
   },
   {
     label: t.nav.sections.marketing,
