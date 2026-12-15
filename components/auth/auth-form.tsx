@@ -230,7 +230,7 @@ export function AuthForm() {
         setSubmitting(false)
         return
       }
-      router.replace("/")
+      router.replace("/panel")
     } catch (err) {
       const kind = mfaErrorKind((err as { code?: string } | null)?.code)
       setError(t.auth.mfaErrors[kind])
@@ -268,7 +268,7 @@ export function AuthForm() {
     setGoogleLoading(true)
     try {
       await signInWithGoogle()
-      router.replace("/")
+      router.replace("/panel")
     } catch (err) {
       if (startMfaStep(err, false)) {
         setGoogleLoading(false)
@@ -310,7 +310,7 @@ export function AuthForm() {
           return
         }
       }
-      router.replace("/")
+      router.replace("/panel")
     } catch (err) {
       if (startMfaStep(err, !isActivate)) {
         setSubmitting(false)
