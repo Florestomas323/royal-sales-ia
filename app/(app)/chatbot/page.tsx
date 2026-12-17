@@ -9,7 +9,7 @@
  */
 import { useCallback, useEffect, useState } from "react"
 import { Bot, CalendarClock, Loader2, MessageCircle, RefreshCw } from "lucide-react"
-import { auth } from "@/lib/firebase/client"
+import { auth } from "@/lib/firebase/client"; import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 
@@ -40,10 +40,10 @@ interface Cita {
   nombre?: string
 }
 
-async function pedir<T>(recurso: string): Promise<T> {
+async function pedir<T>(recurso: string, workspaceId: string | null): Promise<T> {
   const token = await auth.currentUser?.getIdToken()
   if (!token) throw new Error("sin_sesion")
-  const res = await fetch(`/api/chatbot?recurso=${recurso}`, {
+  const params = new URLSearchParams({ recurso }); if (workspaceId) params.set("workspaceId", workspaceId); const res = await fetch(`/api/chatbot?${params.toString()}`, {
     headers: { Authorization: `Bearer ${token}` },
     cache: "no-store",
   })
@@ -60,7 +60,7 @@ const MENSAJES: Record<string, string> = {
   clave_invalida: "La clave de servicio del bot no coincide. Revisa la configuración.",
 }
 
-export default function ChatbotPage() {
+export default function ChatbotPage() { const { workspaceId } = useWorkspace()
   const [estado, setEstado] = useState<Estado | null>(null)
   const [chats, setChats] = useState<ChatResumen[]>([])
   const [citas, setCitas] = useState<Cita[]>([])
@@ -72,9 +72,9 @@ export default function ChatbotPage() {
     setError("")
     try {
       const [e, c, ci] = await Promise.all([
-        pedir<Estado>("estado"),
-        pedir<{ chats: ChatResumen[] }>("chats"),
-        pedir<{ citas: Cita[] }>("citas"),
+        pedir<Estado>("estado", workspaceId),
+        pedir<{ chats: ChatResumen[] }>("chats", workspaceId),
+        pedir<{ citas: Cita[] }>("citas", workspaceId),
       ])
       setEstado(e)
       setChats(c.chats)
@@ -85,7 +85,7 @@ export default function ChatbotPage() {
     } finally {
       setCargando(false)
     }
-  }, [])
+  }, [workspaceId])
 
   useEffect(() => {
     void cargar()
