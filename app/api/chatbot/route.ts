@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { authenticateRequest } from "@/lib/firebase/server-auth"
+import { authenticateRequest, canAccessWorkspace } from "@/lib/firebase/server-auth"
 
 /**
  * GET /api/chatbot?recurso=estado|chats|citas|chat&id=<chatId>
@@ -42,8 +42,8 @@ export async function GET(request: Request) {
   if (!auth.ok) return fail(auth.status, auth.error)
   const { membership } = auth.user
   if (!ROLES.has(membership.role)) return fail(403, "sin_permiso")
-  const workspaceId = membership.workspaceId
-  if (!workspaceId) return fail(403, "sin_workspace")
+  const workspaceId = new URL(request.url).searchParams.get("workspaceId")?.trim() || membership.workspaceId
+  if (!workspaceId) return fail(403, "sin_workspace"); if (!canAccessWorkspace(auth.user, workspaceId, false)) return fail(403, "sin_acceso_workspace")
 
   const url = new URL(request.url)
   const recurso = url.searchParams.get("recurso") || "estado"
