@@ -13,6 +13,7 @@ import { Bot, CalendarClock, Loader2, MessageCircle, RefreshCw } from "lucide-re
 import { auth } from "@/lib/firebase/client"; import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { VincularWhatsApp } from "@/components/chatbot/vincular-whatsapp"
 
 interface Estado {
   workspace: { id: string; nombre: string }
@@ -143,6 +144,10 @@ export default function ChatbotPage() { const { workspaceId } = useWorkspace()
             </p>
           </div>
         </section>
+      ) : null}
+
+      {estado && !estado.wa.conectado ? (
+        <VincularWhatsApp onConectado={() => void cargar()} />
       ) : null}
 
       <section className="space-y-3">

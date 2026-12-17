@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
-import { authenticateRequest, canAccessWorkspace } from "@/lib/firebase/server-auth"
+import { authenticateRequest } from "@/lib/firebase/server-auth"
+import { servicioDelWorkspace } from "@/lib/chatbot/servicio-bot"
 
 /**
  * GET /api/chatbot?recurso=estado|chats|citas|chat&id=<chatId>
@@ -9,9 +10,10 @@ import { authenticateRequest, canAccessWorkspace } from "@/lib/firebase/server-a
  * pedir los chats de otra empresa. La clave de servicio del bot vive en
  * variables de entorno de Vercel y jamás llega al navegador.
  *
- * Variables (servidor, Vercel):
- *   ROYAL_CITA_BOT_URL  p. ej. https://royal-cita-ia-qa-production.up.railway.app
- *   ROYAL_CITA_CLAVES   JSON { "<royalWorkspaceId>": "<clave de servicio del bot>" }
+ * Variables (servidor, Vercel): ROYAL_CITA_SERVICIOS JSON
+ *   { "<royalWorkspaceId>": { "url": "https://...railway.app", "clave": "..." } }
+ * (cada workspace con número propio tiene su servicio bot; ver
+ * lib/chatbot/servicio-bot.ts, incluye compatibilidad Fase 1).
  *
  * Roles Fase 1: super_admin, client_admin y manager. Los chats traen datos
  * personales de prospectos; sales_rep/viewer quedan fuera hasta definir
@@ -27,23 +29,13 @@ function fail(status: number, error: string) {
   return NextResponse.json({ ok: false, error }, { status })
 }
 
-function claveDelWorkspace(workspaceId: string): string {
-  try {
-    const mapa = JSON.parse(process.env.ROYAL_CITA_CLAVES || "{}") as Record<string, unknown>
-    const clave = mapa[workspaceId]
-    return typeof clave === "string" ? clave.trim() : ""
-  } catch {
-    return ""
-  }
-}
-
 export async function GET(request: Request) {
   const auth = await authenticateRequest(request)
   if (!auth.ok) return fail(auth.status, auth.error)
   const { membership } = auth.user
   if (!ROLES.has(membership.role)) return fail(403, "sin_permiso")
-  const workspaceId = new URL(request.url).searchParams.get("workspaceId")?.trim() || membership.workspaceId
-  if (!workspaceId) return fail(403, "sin_workspace"); if (!canAccessWorkspace(auth.user, workspaceId, false)) return fail(403, "sin_acceso_workspace")
+  const workspaceId = membership.workspaceId
+  if (!workspaceId) return fail(403, "sin_workspace")
 
   const url = new URL(request.url)
   const recurso = url.searchParams.get("recurso") || "estado"
@@ -51,17 +43,16 @@ export async function GET(request: Request) {
   const id = url.searchParams.get("id") || ""
   if (recurso === "chat" && (!id || id.length > 128)) return fail(400, "id_invalido")
 
-  const base = (process.env.ROYAL_CITA_BOT_URL || "").replace(/\/+$/, "")
-  const clave = claveDelWorkspace(workspaceId)
-  if (!base || !clave) return fail(503, "chatbot_no_configurado")
+  const servicio = servicioDelWorkspace(workspaceId)
+  if (!servicio) return fail(503, "chatbot_no_configurado")
 
-  const destino = new URL(`${base}/api/servicio/${recurso}`)
+  const destino = new URL(`${servicio.url}/api/servicio/${recurso}`)
   if (recurso === "chat") destino.searchParams.set("id", id)
 
   let res: Response
   try {
     res = await fetch(destino, {
-      headers: { "X-Integration-Key": clave },
+      headers: { "X-Integration-Key": servicio.clave },
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
     })
