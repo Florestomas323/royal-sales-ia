@@ -4,26 +4,12 @@ import Link from "next/link";
 export const metadata: Metadata = {
   title: "Planes · Royal Sales IA",
   description:
-    "Espacio de planes de Royal Sales IA: iniciación $800, plan Base $297/mes y plan Premium $397/mes.",
+    "Planes de Royal Sales IA: iniciación con página web profesional y primer mes incluido, plan Base $297/mes y plan Premium $397/mes.",
 };
 
 const INSTAGRAM_URL = "https://www.instagram.com/royalsalesia/";
 
 const PLANS = [
-  {
-    name: "Iniciación",
-    price: "$800",
-    period: "",
-    tagline: "Puesta en marcha de tu espacio en Royal Sales IA.",
-    features: [
-      "Configuración inicial de tu espacio",
-      "Alta y configuración de tu cuenta",
-      "Puesta en marcha de la plataforma",
-      "Acompañamiento en el arranque",
-    ],
-    featured: false,
-    cta: "Quiero empezar",
-  },
   {
     name: "Base",
     price: "$297",
@@ -72,8 +58,8 @@ const STEPS = [
     body: "Cuéntanos de tu negocio en @royalsalesia y te ayudamos a elegir entre el plan Base y el plan Premium.",
   },
   {
-    title: "Iniciación de $800",
-    body: "Configuramos tu espacio, tu cuenta y la puesta en marcha de la plataforma para que empieces sin fricción.",
+    title: "Iniciación",
+    body: "Incluye tu página web profesional, la configuración de tu espacio y tu primer mes: conectamos tus canales y dejamos tu sistema listo para vender.",
   },
   {
     title: "Tu plan mensual",
@@ -83,8 +69,8 @@ const STEPS = [
 
 const FAQS = [
   {
-    q: "¿La iniciación es aparte del plan mensual?",
-    a: "Sí. La iniciación es de $800 y cubre la configuración inicial de tu espacio. Después eliges tu plan mensual: Base $297/mes o Premium $397/mes.",
+    q: "¿Qué incluye la iniciación?",
+    a: "La iniciación de $800 ya incluye tu página web profesional, la configuración de tu espacio y tu primer mes. Después continúas con Base o Premium según el nivel de apoyo que necesites.",
   },
   {
     q: "¿Qué plan me conviene, Base o Premium?",
@@ -158,7 +144,7 @@ export default function HomePage() {
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-base text-blue-50 sm:text-lg">
             Royal Sales IA reúne tu CRM, tus campañas, tu contenido y tus automatizaciones en un
-            solo centro de mando. Iniciación de $800 y planes mensuales desde $297/mes.
+            solo centro de mando. Planes mensuales desde $297/mes. La iniciación incluye tu página web profesional y el primer mes.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a
@@ -184,10 +170,10 @@ export default function HomePage() {
           Nuestros planes
         </h2>
         <p className="mx-auto mt-3 max-w-xl text-center text-muted-foreground">
-          Iniciación de $800 y planes mensuales desde $297/mes. Elige el que mejor se adapta a tu
+          Planes mensuales desde $297/mes. La iniciación incluye tu página web profesional y el primer mes. Elige el que mejor se adapta a tu
           negocio y empieza hoy.
         </p>
-        <div className="mt-10 grid gap-6 md:grid-cols-3">
+        <div className="mx-auto mt-10 grid max-w-4xl gap-6 md:grid-cols-2">
           {PLANS.map((plan) => (
             <article
               key={plan.name}
@@ -239,6 +225,13 @@ export default function HomePage() {
             </article>
           ))}
         </div>
+
+        <div className="mx-auto mt-8 max-w-4xl rounded-2xl border border-border bg-card px-6 py-4 text-center text-sm text-muted-foreground">
+          <span className="font-semibold text-foreground">Iniciación $800</span> — incluye página web profesional, configuración de tu espacio, puesta en marcha y tu primer mes.{" "}
+          <Link href="/login" className="font-semibold text-violet-600 hover:text-violet-500">
+            Empezar →
+          </Link>
+        </div>
       </section>
 
       <section id="comparativa" className="border-y border-border bg-card/50">
@@ -247,7 +240,7 @@ export default function HomePage() {
             Comparativa de planes
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-center text-muted-foreground">
-            Ambos planes mensuales se activan con la iniciación de $800.
+            Ambos planes se activan con la iniciación, que ya incluye tu primer mes.
           </p>
           <div className="mt-10 overflow-x-auto rounded-3xl border border-border bg-card shadow-sm">
             <table className="w-full text-left text-sm">
@@ -315,7 +308,7 @@ export default function HomePage() {
             Tu espacio de ventas con IA te espera
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-blue-50">
-            Iniciación $800 · Base $297/mes · Premium $397/mes. Escríbenos y empieza hoy.
+            Iniciación con página web profesional y primer mes incluido · Base $297/mes · Premium $397/mes. Escríbenos y empieza hoy.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <a
