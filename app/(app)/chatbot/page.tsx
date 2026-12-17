@@ -1,5 +1,6 @@
 "use client"
 
+
 /**
  * Módulo Chatbot — Fase 1 (solo lectura).
  * Muestra el estado real del bot Royal Cita IA del workspace en sesión:
@@ -58,6 +59,8 @@ const MENSAJES: Record<string, string> = {
   chatbot_no_configurado: "El chatbot aún no está conectado a este workspace.",
   bot_no_responde: "El bot no respondió. Puede estar reiniciando; intenta de nuevo en un minuto.",
   clave_invalida: "La clave de servicio del bot no coincide. Revisa la configuración.",
+    mfa_required: "Tu sesión no completó la verificación en dos pasos. Cierra sesión y vuelve a entrar.",
+  
 }
 
 export default function ChatbotPage() { const { workspaceId } = useWorkspace()
