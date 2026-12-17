@@ -7,6 +7,7 @@ import {
   GitBranch,
   Inbox,
   Calendar,
+  Bot,
   BarChart3,
   FileText,
   Workflow,
@@ -71,6 +72,7 @@ const allNavSections: NavSection[] = [
       { label: t.nav.items.pipeline, href: '/pipeline', icon: GitBranch },
       { label: t.nav.items.inbox, href: '/inbox', icon: Inbox },
       { label: t.nav.items.calendar, href: '/calendar', icon: Calendar },
+      { label: 'Chatbot', href: '/chatbot', icon: Bot },      
     ],
   },
   {
