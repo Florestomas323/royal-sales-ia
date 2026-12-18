@@ -199,6 +199,29 @@ export async function unassignCampaign(metaCampaignId: string): Promise<void> {
   }
 }
 
+/**
+ * "Quitar del workspace" from Campañas: removes the campaign's link (if this
+ * workspace owns it) and its local mirror, orphans included. Nothing is
+ * touched in Meta; leads already created stay where they are.
+ */
+export async function removeCampaignFromWorkspace(input: {
+  metaCampaignId: string
+  workspaceId: string
+  localCampaignId?: string | null
+}): Promise<void> {
+  const q = new URLSearchParams({ campaignId: input.metaCampaignId, workspaceId: input.workspaceId })
+  if (input.localCampaignId) q.set("localCampaignId", input.localCampaignId)
+  try {
+    const res = await fetch(`/api/meta/campaign-links?${q.toString()}`, {
+      method: "DELETE",
+      headers: await authHeaders(),
+    })
+    await parseJson<{ ok: boolean }>(res)
+  } catch (err) {
+    throw new Error(messageFor(err))
+  }
+}
+
 export async function syncMetaConnection(
   workspaceId: string,
   selection: { adAccountId?: string | null; pageId?: string | null } = {},

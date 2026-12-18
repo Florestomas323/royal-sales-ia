@@ -12,7 +12,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { Search } from "lucide-react"
+import { Search, Trash2 } from "lucide-react"
+import { toast } from "sonner"
+import { Button } from "@/components/ui/button"
+import { ConfirmDialog } from "@/components/shared/confirm-dialog"
+import { useCan, useWorkspace } from "@/lib/firebase/workspace-context"
+import { removeCampaignFromWorkspace } from "@/lib/integrations/meta"
 import { PlatformMark } from "@/components/shared/platform-badge"
 import { CAMPAIGN_OBJECTIVE_LABELS } from "@/lib/constants"
 import { campaignObjective } from "@/lib/leads"
@@ -40,6 +45,34 @@ function orNoData(value: number | null, render: (v: number) => string): string {
 
 export function CampaignsTable({ campaigns }: { campaigns: MergedCampaign[] }) {
   const [query, setQuery] = useState("")
+  // Server-side `canManageCampaignLinks` is the authority; this only hides
+  // the control from roles that would be refused anyway.
+  const { canManageCampaignLinks } = useCan()
+  const { workspaceId } = useWorkspace()
+  const canRemove = canManageCampaignLinks && Boolean(workspaceId)
+  const [pending, setPending] = useState<MergedCampaign | null>(null)
+  const [busy, setBusy] = useState(false)
+  const r = t.campaigns.remove
+
+  async function confirmRemove() {
+    if (!pending?.externalId || !workspaceId) return
+    setBusy(true)
+    try {
+      // Only this workspace's link and mirror; nothing is sent to Meta. The
+      // realtime listener drops the row by itself once the mirror is gone.
+      await removeCampaignFromWorkspace({
+        metaCampaignId: pending.externalId,
+        workspaceId,
+        localCampaignId: pending.id,
+      })
+      toast.success(r.success, { description: r.successDescription(pending.name) })
+      setPending(null)
+    } catch (err) {
+      toast.error(r.error, { description: err instanceof Error ? err.message : undefined })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -76,6 +109,11 @@ export function CampaignsTable({ campaigns }: { campaigns: MergedCampaign[] }) {
                 <TableHead className="text-right">{t.campaigns.table.cpl}</TableHead>
                 <TableHead className="text-right">{t.campaigns.table.revenue}</TableHead>
                 <TableHead className="text-right">{t.campaigns.table.roas}</TableHead>
+                {canRemove && (
+                  <TableHead className="w-12 text-right">
+                    <span className="sr-only">{t.campaigns.table.actions}</span>
+                  </TableHead>
+                )}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -127,6 +165,22 @@ export function CampaignsTable({ campaigns }: { campaigns: MergedCampaign[] }) {
                         </span>
                       )}
                     </TableCell>
+                    {canRemove && (
+                      <TableCell className="text-right">
+                        {c.externalId && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`${r.button}: ${c.name}`}
+                            title={r.button}
+                            onClick={() => setPending(c)}
+                          >
+                            <Trash2 className="size-4 text-muted-foreground" />
+                          </Button>
+                        )}
+                      </TableCell>
+                    )}
                   </TableRow>
                 )
               })}
@@ -134,6 +188,16 @@ export function CampaignsTable({ campaigns }: { campaigns: MergedCampaign[] }) {
           </Table>
         </div>
       </CardContent>
+      <ConfirmDialog
+        open={pending !== null}
+        onOpenChange={(open) => !open && setPending(null)}
+        title={r.title}
+        description={pending ? r.description(pending.name) : ""}
+        actionLabel={r.confirm}
+        destructive
+        busy={busy}
+        onConfirm={confirmRemove}
+      />
     </Card>
   )
 }
