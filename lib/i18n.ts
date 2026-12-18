@@ -519,6 +519,17 @@ export const t = {
       cpl: 'CPL',
       revenue: 'Ingresos',
       roas: 'ROAS',
+      actions: 'Acciones',
+    },
+    remove: {
+      button: 'Quitar del workspace',
+      title: 'Quitar campaña del workspace',
+      description: (name: string) =>
+        `«${name}» dejará de aparecer en este workspace y sus nuevos prospectos ya no llegarán aquí. No se borra ni se pausa nada en Meta Ads, y los prospectos ya creados se quedan en este workspace.`,
+      confirm: 'Quitar del workspace',
+      success: 'Campaña quitada del workspace',
+      successDescription: (name: string) => `«${name}» ya no aparece en este workspace. En Meta sigue igual.`,
+      error: 'No se pudo quitar la campaña del workspace.',
     },
   },
 

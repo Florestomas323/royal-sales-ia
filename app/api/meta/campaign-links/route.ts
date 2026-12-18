@@ -10,6 +10,7 @@ import {
 import {
   deleteCampaignLink,
   ensureLocalCampaign,
+  removeCampaignFromWorkspace,
   getCampaignLink,
   listCampaignLinks,
   upsertCampaignLink,
@@ -22,6 +23,10 @@ import type { LeadType, MetaCampaignLink } from "@/types"
  *   GET    /api/meta/campaign-links            → links the caller may see
  *   POST   /api/meta/campaign-links            → assign / reassign a campaign
  *   DELETE /api/meta/campaign-links?campaignId → remove an assignment
+ *   DELETE /api/meta/campaign-links?campaignId&workspaceId[&localCampaignId]
+ *          → take the campaign out of THAT workspace: its link (only if it
+ *            belongs there) and its local mirror, orphans included.
+ *            Nothing is touched in Meta.
  *
  * The workspace in the body is NEVER trusted blindly: it is checked against
  * `memberships/{uid}` on the server.
@@ -155,10 +160,32 @@ export async function DELETE(request: Request) {
   const auth = await authenticateRequest(request)
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status })
 
-  const metaCampaignId = new URL(request.url).searchParams.get("campaignId")?.trim()
+  const params = new URL(request.url).searchParams
+  const metaCampaignId = params.get("campaignId")?.trim()
   if (!metaCampaignId) return NextResponse.json({ error: "missing_fields" }, { status: 400 })
+  const workspaceId = params.get("workspaceId")?.trim() || null
+  const localCampaignId = params.get("localCampaignId")?.trim() || null
 
   const db = getAdminDb()
+
+  // "Quitar del workspace" (Campañas): scoped to ONE workspace, which the
+  // caller must be able to manage. The link is only removed if that
+  // workspace owns it; the local mirror is removed even without a link, so
+  // orphans can be cleaned. Nothing is sent to Meta.
+  if (workspaceId) {
+    if (!canManageCampaignLinks(auth.user, workspaceId)) {
+      console.warn(
+        `[meta/campaign-links] denied remove role=${auth.user.membership.role} target=${workspaceId}`,
+      )
+      return NextResponse.json({ error: "forbidden" }, { status: 403 })
+    }
+    const result = await removeCampaignFromWorkspace(db, { metaCampaignId, workspaceId, localCampaignId })
+    console.info(
+      `[meta/campaign-links] removed ${metaCampaignId} from workspace=${workspaceId} link=${result.linkRemoved} mirrors=${result.mirrorsRemoved}`,
+    )
+    return NextResponse.json({ ok: true, ...result })
+  }
+
   const existing = await listCampaignLinks(db, null).then((links) =>
     links.find((l) => l.metaCampaignId === metaCampaignId),
   )

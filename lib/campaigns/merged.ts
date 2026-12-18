@@ -30,6 +30,8 @@ export interface MergedCampaign {
   roas: number | null
   /** True when this campaign has a live Meta link backing its numbers. */
   fromMeta: boolean
+  /** Meta campaign id of the local mirror (`Campaign.externalId`), if any. */
+  externalId: string | null
 }
 
 export interface MergedTotals {
@@ -73,6 +75,7 @@ export function mergeCampaigns(
         revenue: c.revenue || null,
         roas: c.spend > 0 && c.revenue > 0 ? c.revenue / c.spend : null,
         fromMeta: false,
+        externalId: c.externalId ?? null,
       }
     }
     return {
@@ -90,6 +93,7 @@ export function mergeCampaigns(
       revenue: m.revenue,
       roas: m.roas,
       fromMeta: true,
+      externalId: c.externalId ?? null,
     }
   })
 }

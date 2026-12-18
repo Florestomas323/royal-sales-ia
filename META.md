@@ -287,6 +287,7 @@ mano en la consola:
 | `GET /api/meta/campaign-links[?workspaceId=]` | miembro del workspace / super admin | Lista las asignaciones visibles. El super admin sin parámetro las ve todas |
 | `POST /api/meta/campaign-links` | client_admin / manager / super admin | Asigna o reasigna `{ metaCampaignId, workspaceId, objective, active }` |
 | `DELETE /api/meta/campaign-links?campaignId=` | igual que POST | Quita la asignación |
+| `DELETE /api/meta/campaign-links?campaignId=&workspaceId=&localCampaignId=` | `canManageCampaignLinks` en ese workspace | «Quitar del workspace» desde Campañas: borra el link solo si pertenece a ese workspace y el espejo local (por id local y/o `workspaceId`+`externalId`), incluidas huérfanas. No toca Meta; los prospectos ya creados se quedan. |
 
 - El `workspaceId` del cuerpo **nunca se acepta a ciegas**: `canAccessWorkspace`
   lo valida contra `memberships/{uid}`. Un admin de workspace solo puede

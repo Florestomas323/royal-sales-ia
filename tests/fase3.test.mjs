@@ -347,9 +347,9 @@ test("ARCHIVED and DELETED are NOT paused; only an empty state is null", () => {
   assert.notEqual(localStatusFor("ARCHIVED"), "paused")
   assert.notEqual(localStatusFor("DELETED"), "paused")
   assert.equal(localStatusFor("ARCHIVED"), "ended")
-  // V3: an unrecognised state is `ended`, not null — it must not leave a
-  // stale "active" in place.
-  assert.equal(localStatusFor("IN_PROCESS"), "ended")
+  // An unrecognised state is `ended`, not null — it must not leave a stale
+  // "active" in place.
+  assert.equal(localStatusFor("SOMETHING_NEW"), "ended")
   assert.equal(localStatusFor(null), null)
 })
 
@@ -369,11 +369,14 @@ test("an unrecognised live state never overwrites a stored one", () => {
 
 /* ======================= V3: unsupported states, attributionSource ====== */
 
-test("any non-empty Meta state other than ACTIVE/PAUSED becomes 'ended'", () => {
+test("Meta's transitional states keep a campaign active; only ARCHIVED/DELETED/unknown end it", () => {
   assert.equal(localStatusFor("ACTIVE"), "active")
+  for (const s of ["PENDING_REVIEW", "PREAPPROVED", "IN_PROCESS", "WITH_ISSUES", "PENDING_BILLING_INFO", "SCHEDULED", "in_process"]) {
+    assert.equal(localStatusFor(s), "active", `${s} is transitional: still active`)
+  }
   assert.equal(localStatusFor("PAUSED"), "paused")
   assert.equal(localStatusFor("CAMPAIGN_PAUSED"), "paused")
-  for (const s of ["ARCHIVED", "DELETED", "IN_PROCESS", "WITH_ISSUES", "ADSET_PAUSED", "SOMETHING_NEW"]) {
+  for (const s of ["ARCHIVED", "DELETED", "ADSET_PAUSED", "SOMETHING_NEW"]) {
     assert.equal(localStatusFor(s), "ended", `${s} must not be active or paused`)
     assert.notEqual(localStatusFor(s), "active")
     assert.notEqual(localStatusFor(s), "paused")
@@ -387,10 +390,9 @@ test("only an empty or missing state yields null", () => {
   assert.equal(localStatusFor("   "), null)
 })
 
-test("a campaign that leaves ACTIVE does not keep an 'active' mirror", () => {
-  // WITH_ISSUES used to fall through to null, which left the stored "active".
-  assert.notEqual(localStatusFor("WITH_ISSUES"), "active")
-  assert.notEqual(localStatusFor("IN_PROCESS"), "active")
+test("a campaign that is archived or deleted in Meta does not keep an 'active' mirror", () => {
+  assert.equal(localStatusFor("ARCHIVED"), "ended")
+  assert.equal(localStatusFor("DELETED"), "ended")
   const src = read("lib/meta/campaign-links.ts")
   assert.match(src, /if \(status !== null && current\.status !== status\) patch\.status = status/)
 })
@@ -682,4 +684,118 @@ test("the emulator suite exists and covers both lead shapes and the five actions
   }
   // It must not be picked up by `pnpm test`, which has no emulator.
   assert.doesNotMatch(emu, /^\s*import .*from "\.\.\/helpers/m)
+})
+
+/* ================= Quitar del workspace (Campañas, huérfanas) ========== */
+
+test("Campañas: trash button per Meta row, only with canManageCampaignLinks, behind a confirmation", () => {
+  const tbl = read("components/campaigns/campaigns-table.tsx")
+  assert.match(tbl, /const \{ canManageCampaignLinks \} = useCan\(\)/)
+  assert.match(tbl, /const canRemove = canManageCampaignLinks && Boolean\(workspaceId\)/)
+  assert.match(tbl, /\{canRemove && \(/)
+  assert.match(tbl, /<Trash2 /)
+  assert.match(tbl, /<ConfirmDialog/)
+  assert.match(tbl, /removeCampaignFromWorkspace\(\{\s*metaCampaignId: pending\.externalId,\s*workspaceId,\s*localCampaignId: pending\.id,/)
+  assert.match(tbl, /toast\.success\(r\.success/)
+  assert.match(tbl, /toast\.error\(r\.error/)
+  // Client role gate mirrors the server one: super admin, client_admin, manager.
+  assert.match(read("lib/firebase/workspace-context.tsx"), /canManageCampaignLinks: isSuperAdmin \|\| role === "client_admin" \|\| role === "manager"/)
+})
+
+test("the confirmation says, in Spanish, that nothing changes in Meta and existing leads stay", () => {
+  const { t } = require(join(build, "lib/i18n.js"))
+  const d = t.campaigns.remove.description("X")
+  assert.match(d, /No se borra ni se pausa nada en Meta/)
+  assert.match(d, /prospectos ya creados se quedan/)
+  assert.equal(t.campaigns.remove.button, "Quitar del workspace")
+})
+
+test("MergedCampaign carries externalId so the table can reach the API", () => {
+  const { mergeCampaigns } = require(join(build, "lib/campaigns/merged.js"))
+  const base = { workspaceId: "ws-A", name: "N", platform: "meta", objective: "sales", spend: 0, leads: 0, revenue: 0, status: "active" }
+  const [a, b] = mergeCampaigns([{ ...base, id: "a", externalId: "123" }, { ...base, id: "b" }], [])
+  assert.equal(a.externalId, "123")
+  assert.equal(b.externalId, null)
+})
+
+test("DELETE with workspaceId: manage permission on THAT workspace, scoped removal, nothing in Meta", () => {
+  const route = read("app/api/meta/campaign-links/route.ts")
+  const del = route.slice(route.indexOf("export async function DELETE"))
+  assert.match(del, /if \(workspaceId\) \{\s*if \(!canManageCampaignLinks\(auth\.user, workspaceId\)\)/)
+  assert.match(del, /removeCampaignFromWorkspace\(db, \{ metaCampaignId, workspaceId, localCampaignId \}\)/)
+  // Without workspaceId the previous behaviour stays.
+  assert.match(del, /await deleteCampaignLink\(db, metaCampaignId\)/)
+  // No Graph write anywhere in the route.
+  assert.doesNotMatch(route, /method: "(POST|DELETE)"[\s\S]{0,200}graph\.facebook/)
+})
+
+/** Minimal in-memory Firestore for removeCampaignFromWorkspace. */
+function fakeDb(seed) {
+  const store = new Map(Object.entries(seed))
+  const ref = (col, id) => ({
+    id, path: `${col}/${id}`,
+    get: async () => ({ exists: store.has(`${col}/${id}`), id, data: () => store.get(`${col}/${id}`) }),
+  })
+  const col = (name) => {
+    const filters = []
+    const q = {
+      doc: (id) => ref(name, id),
+      where: (f, _op, v) => { filters.push([f, v]); return q },
+      get: async () => ({
+        docs: [...store.entries()]
+          .filter(([k, v]) => k.startsWith(`${name}/`) && filters.every(([f, val]) => v[f] === val))
+          .map(([k, v]) => ({ id: k.slice(name.length + 1), ref: ref(name, k.slice(name.length + 1)), data: () => v })),
+      }),
+    }
+    return q
+  }
+  return {
+    store,
+    collection: (n) => col(n),
+    batch: () => {
+      const dels = []
+      return { delete: (r) => dels.push(r.path), commit: async () => { for (const p of dels) store.delete(p) } }
+    },
+  }
+}
+
+test("removing an ORPHAN mirror (no link) deletes the mirror and nothing else", async () => {
+  const { removeCampaignFromWorkspace } = require(join(build, "lib/meta/campaign-links.js"))
+  const db = fakeDb({
+    "campaigns/orphan": { workspaceId: "ws-A", externalId: "999" },
+    "campaigns/other": { workspaceId: "ws-B", externalId: "999" },
+    "campaigns/dfw": { workspaceId: "ws-A", externalId: "111" },
+    "metaCampaignLinks/111": { workspaceId: "ws-A" },
+  })
+  const res = await removeCampaignFromWorkspace(db, { metaCampaignId: "999", workspaceId: "ws-A", localCampaignId: "orphan" })
+  assert.deepEqual(res, { linkRemoved: false, mirrorsRemoved: 1 })
+  assert.equal(db.store.has("campaigns/orphan"), false)
+  assert.equal(db.store.has("campaigns/other"), true, "another workspace's mirror is untouched")
+  assert.equal(db.store.has("campaigns/dfw"), true)
+  assert.equal(db.store.has("metaCampaignLinks/111"), true)
+})
+
+test("a link is only removed when it belongs to the requested workspace", async () => {
+  const { removeCampaignFromWorkspace } = require(join(build, "lib/meta/campaign-links.js"))
+  const db = fakeDb({
+    "metaCampaignLinks/555": { workspaceId: "ws-B" },
+    "campaigns/mine": { workspaceId: "ws-A", externalId: "555" },
+  })
+  const res = await removeCampaignFromWorkspace(db, { metaCampaignId: "555", workspaceId: "ws-A", localCampaignId: "mine" })
+  assert.equal(res.linkRemoved, false)
+  assert.equal(db.store.has("metaCampaignLinks/555"), true, "ws-B keeps its link")
+  assert.equal(db.store.has("campaigns/mine"), false)
+
+  const own = fakeDb({ "metaCampaignLinks/7": { workspaceId: "ws-A" }, "campaigns/m": { workspaceId: "ws-A", externalId: "7" } })
+  const r2 = await removeCampaignFromWorkspace(own, { metaCampaignId: "7", workspaceId: "ws-A" })
+  assert.deepEqual(r2, { linkRemoved: true, mirrorsRemoved: 1 })
+  assert.equal(own.store.size, 0)
+})
+
+test("a localCampaignId from another workspace or campaign is ignored", async () => {
+  const { removeCampaignFromWorkspace } = require(join(build, "lib/meta/campaign-links.js"))
+  const db = fakeDb({ "campaigns/foreign": { workspaceId: "ws-B", externalId: "1" } })
+  const res = await removeCampaignFromWorkspace(db, { metaCampaignId: "1", workspaceId: "ws-A", localCampaignId: "foreign" })
+  assert.equal(res.mirrorsRemoved, 0)
+  assert.equal(db.store.has("campaigns/foreign"), true)
 })

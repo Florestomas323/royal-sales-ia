@@ -1,4 +1,4 @@
-import type { Firestore } from "firebase-admin/firestore"
+import type { DocumentReference, Firestore } from "firebase-admin/firestore"
 import { COLLECTIONS } from "./processor"
 import type { LeadType, MetaCampaignLink } from "@/types"
 
@@ -68,22 +68,34 @@ export async function listCampaignLinks(db: Firestore, workspaceId: string | nul
 /**
  * Meta's campaign status → the local one.
  *
- *   ACTIVE                     → "active"
- *   PAUSED / CAMPAIGN_PAUSED   → "paused"
- *   ANY other non-empty state  → "ended"   (ARCHIVED, DELETED, IN_PROCESS,
- *                                           WITH_ISSUES, anything new)
- *   null / undefined / ""      → null      (Meta said nothing)
+ *   ACTIVE                                  → "active"
+ *   PENDING_REVIEW / PREAPPROVED /
+ *   IN_PROCESS / WITH_ISSUES /
+ *   PENDING_BILLING_INFO / SCHEDULED        → "active"  (transitional: Meta
+ *                                              still intends to deliver it)
+ *   PAUSED / CAMPAIGN_PAUSED                → "paused"
+ *   ARCHIVED / DELETED / anything unknown   → "ended"
+ *   null / undefined / ""                   → null      (Meta said nothing)
  *
- * Only the first two are listed in Campañas and offered for attribution.
- * Everything else lands on `ended` on purpose: a campaign that stops being
- * ACTIVE must not keep an "active" mirror, and an unrecognised state must
- * never be presented as running or as merely paused. `null` means "no
- * information", which leaves a stored status untouched.
+ * Transitional states are delivery hiccups of a campaign that is still ON in
+ * Meta (in review, being edited, a billing issue, scheduled to start); hiding
+ * it from Campañas while it is in review made it look gone. Only a campaign
+ * that Meta archived or deleted — or a state we do not know — ends. `null`
+ * means "no information", which leaves a stored status untouched.
  */
+export const TRANSITIONAL_ACTIVE: ReadonlySet<string> = new Set([
+  "PENDING_REVIEW",
+  "PREAPPROVED",
+  "IN_PROCESS",
+  "WITH_ISSUES",
+  "PENDING_BILLING_INFO",
+  "SCHEDULED",
+])
+
 export function localStatusFor(metaStatus: string | null | undefined): "active" | "paused" | "ended" | null {
   const s = (metaStatus ?? "").trim().toUpperCase()
   if (s === "") return null
-  if (s === "ACTIVE") return "active"
+  if (s === "ACTIVE" || TRANSITIONAL_ACTIVE.has(s)) return "active"
   if (s === "PAUSED" || s === "CAMPAIGN_PAUSED") return "paused"
   return "ended"
 }
@@ -186,4 +198,47 @@ export async function upsertCampaignLink(db: Firestore, input: CampaignLinkInput
 /** Removes a link. Leads already created keep their workspace. */
 export async function deleteCampaignLink(db: Firestore, metaCampaignId: string): Promise<void> {
   await linksCol(db).doc(metaCampaignId).delete()
+}
+
+/**
+ * Takes a Meta campaign OUT of one workspace: deletes its ownership link —
+ * only if that link belongs to `workspaceId` — and the workspace's local
+ * `campaigns` mirror, found by its local id and/or by (workspaceId,
+ * externalId). The mirror is deleted even when no link exists any more, so
+ * an orphan (a mirror whose link is gone, or that Meta no longer lists) can
+ * be cleaned up from Campañas.
+ *
+ * Nothing is touched in Meta, and leads already created keep their
+ * workspace and attribution.
+ */
+export async function removeCampaignFromWorkspace(
+  db: Firestore,
+  input: { metaCampaignId: string; workspaceId: string; localCampaignId?: string | null },
+): Promise<{ linkRemoved: boolean; mirrorsRemoved: number }> {
+  const { metaCampaignId, workspaceId } = input
+  const campaigns = db.collection("campaigns")
+  const toDelete = new Map<string, DocumentReference>()
+
+  if (input.localCampaignId) {
+    const ref = campaigns.doc(input.localCampaignId)
+    const snap = await ref.get()
+    const data = snap.exists ? (snap.data() as { workspaceId?: string; externalId?: string }) : null
+    // Only a mirror of THIS workspace and THIS Meta campaign.
+    if (data && data.workspaceId === workspaceId && data.externalId === metaCampaignId) toDelete.set(ref.id, ref)
+  }
+  const byExternal = await campaigns
+    .where("workspaceId", "==", workspaceId)
+    .where("externalId", "==", metaCampaignId)
+    .get()
+  for (const d of byExternal.docs) toDelete.set(d.id, d.ref)
+
+  const linkRef = linksCol(db).doc(metaCampaignId)
+  const link = await linkRef.get()
+  const linkRemoved = link.exists && (link.data() as { workspaceId?: string }).workspaceId === workspaceId
+
+  const batch = db.batch()
+  if (linkRemoved) batch.delete(linkRef)
+  for (const ref of toDelete.values()) batch.delete(ref)
+  if (linkRemoved || toDelete.size > 0) await batch.commit()
+  return { linkRemoved, mirrorsRemoved: toDelete.size }
 }
