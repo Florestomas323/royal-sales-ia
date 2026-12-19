@@ -53,7 +53,7 @@ export async function GET(request: Request) {
   if (!datos) return fail(502, "bot_respuesta_invalida")
   if (res.ok) {
     console.info(
-      `[chatbot-vinculacion] workspace=${workspaceId} uid=${auth.user.uid} conectado=${Boolean(datos.conectado)} qr=${datos.qr ? "si" : "no"}`,
+      `[chatbot-vinculacion] workspace=${workspaceId} uid=${auth.user.uid} conectado=${Boolean(datos.conectado)} qr=${datos.qr ? "si" : "no"} compartido=${servicio.compartidoCon || "no"}`,
     )
   }
   return NextResponse.json(datos, { status: res.status, headers: SIN_CACHE })
