@@ -328,6 +328,30 @@ de relleno.
   liberar: si el proveedor falla no se cobra. 429 sin llamar a OpenAI. Pregunta
   ≤800 caracteres e historial ≤6 turnos; la conversación no se persiste.
 
+## 5f. Chatbot (Royal Cita IA) — servicio bot por workspace (dic 2026)
+
+- **Lectura, solo servidor:** `/api/chatbot` y `/api/chatbot/vinculacion` hacen de proxy
+  hacia `/api/servicio/*` del bot (Railway) con `X-Integration-Key`. La clave nunca
+  llega al navegador.
+- **Workspace consultado** (`workspaceConsultado`): un super admin usa el workspace
+  elegido en el selector; el resto de roles, siempre el de su membership (403 si piden otro).
+- **Mapa** (`servicioDelWorkspace`, `lib/chatbot/servicio-bot.ts`): `ROYAL_CITA_SERVICIOS`
+  (secreta) `{ "<workspaceId>": { url, clave } }`, con fallback de la Fase 1
+  `ROYAL_CITA_BOT_URL` + `ROYAL_CITA_CLAVES`.
+- **Número compartido:** `ROYAL_CITA_COMPARTIDOS` (no secreta) con el formato
+  `"<workspace>:<anfitrión>[,…]"`. El workspace usa la **URL** del bot de su anfitrión
+  con **su propia clave**. El bot resuelve el workspace por la clave, así que solo ve
+  sus chats y no ve el QR.
+  - Caso real: APC Millenium usa `royal-cita-ia-qa`, el bot de Impact Enterprises con el
+    número del dueño.
+  - Si la variable falta o está mal formada, o si el anfitrión no tiene servicio, se usa
+    el servicio propio. Nunca se usa la clave del anfitrión.
+- **Escritura (bot → Royal):** `/api/website/leads` y `/api/website/leads/status`
+  exigen que `X-Expected-Workspace`, si viene, coincida con el workspace de la clave
+  (409 `workspace_mismatch`).
+- **Fuera de Royal:** el ruteo de chats por anuncio/zona y los grupos de aviso viven en
+  los ajustes del bot, no en Firestore.
+
 
 ---
 
