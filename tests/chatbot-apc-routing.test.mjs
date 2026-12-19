@@ -81,3 +81,57 @@ test("X02: leads y leads/status comprueban X-Expected-Workspace antes de escribi
   assert.ok(sCheck > 0)
   assert.ok(sCheck < status.indexOf("db.runTransaction"), "antes de la transacción")
 })
+
+// ROYAL_CITA_COMPARTIDOS (no secreta): APC usa la URL del servicio de Impact
+// (número compartido) con SU clave; la clave de Impact nunca sale para APC.
+const MAPA = {
+  [IMPACT]: { url: "https://royal-cita-ia-qa.example/", clave: "clave-servicio-impact" },
+  [APC]: { url: "https://royal-cita-ia-apc.example", clave: "clave-servicio-apc" },
+}
+
+test("C06: compartido → URL del anfitrión con la clave PROPIA del workspace", () => {
+  const env = { ROYAL_CITA_SERVICIOS: JSON.stringify(MAPA), ROYAL_CITA_COMPARTIDOS: `${APC}:${IMPACT}` }
+  assert.deepEqual(bot.servicioDelWorkspace(APC, env), {
+    url: "https://royal-cita-ia-qa.example",
+    clave: "clave-servicio-apc",
+    compartidoCon: IMPACT,
+  })
+  assert.deepEqual(bot.servicioDelWorkspace(IMPACT, env), { url: "https://royal-cita-ia-qa.example", clave: "clave-servicio-impact" }, "Impact no cambia")
+  assert.equal(bot.servicioDelWorkspace("otro", env), null)
+})
+
+test("C07: sin la variable, o mal formada, todo queda como antes (servicio propio)", () => {
+  const base = { ROYAL_CITA_SERVICIOS: JSON.stringify(MAPA) }
+  const propioApc = { url: "https://royal-cita-ia-apc.example", clave: "clave-servicio-apc" }
+  for (const valor of [undefined, "", APC, `${APC}:`, `:${IMPACT}`, `${APC}:${APC}`, `${APC}:${IMPACT}:x`, `../x:${IMPACT}`, `${APC}:otro?x=1`]) {
+    assert.deepEqual(bot.servicioDelWorkspace(APC, { ...base, ROYAL_CITA_COMPARTIDOS: valor }), propioApc, String(valor))
+  }
+})
+
+test("C08: anfitrión sin servicio → servicio propio; workspace sin clave propia → null (nunca la del anfitrión)", () => {
+  const soloApc = { ROYAL_CITA_SERVICIOS: JSON.stringify({ [APC]: MAPA[APC] }), ROYAL_CITA_COMPARTIDOS: `${APC}:${IMPACT}` }
+  assert.deepEqual(bot.servicioDelWorkspace(APC, soloApc), { url: "https://royal-cita-ia-apc.example", clave: "clave-servicio-apc" })
+  const soloImpact = { ROYAL_CITA_SERVICIOS: JSON.stringify({ [IMPACT]: MAPA[IMPACT] }), ROYAL_CITA_COMPARTIDOS: `${APC}:${IMPACT}` }
+  assert.equal(bot.servicioDelWorkspace(APC, soloImpact), null)
+})
+
+test("C09: varias entradas; gana la primera de cada workspace; no encadena anfitriones", () => {
+  const C = "wsTercero03"
+  const env = {
+    ROYAL_CITA_SERVICIOS: JSON.stringify({ ...MAPA, [C]: { url: "https://otro.example", clave: "clave-c" } }),
+    ROYAL_CITA_COMPARTIDOS: ` ${APC}:${IMPACT} , ${APC}:${C}; ${IMPACT}:${C} `,
+  }
+  assert.equal(bot.servicioDelWorkspace(APC, env).url, "https://royal-cita-ia-qa.example", "usa la URL propia del anfitrión, no la de su propio anfitrión")
+  assert.equal(bot.servicioDelWorkspace(APC, env).clave, "clave-servicio-apc")
+  assert.equal(bot.anfitrionCompartido(APC, env), IMPACT)
+})
+
+test("C10: compatibilidad Fase 1 (ROYAL_CITA_BOT_URL + ROYAL_CITA_CLAVES) también puede compartirse", () => {
+  const env = {
+    ROYAL_CITA_SERVICIOS: JSON.stringify({ [IMPACT]: MAPA[IMPACT] }),
+    ROYAL_CITA_BOT_URL: "https://royal-cita-ia-apc.example",
+    ROYAL_CITA_CLAVES: JSON.stringify({ [APC]: "clave-servicio-apc" }),
+    ROYAL_CITA_COMPARTIDOS: `${APC}:${IMPACT}`,
+  }
+  assert.deepEqual(bot.servicioDelWorkspace(APC, env), { url: "https://royal-cita-ia-qa.example", clave: "clave-servicio-apc", compartidoCon: IMPACT })
+})

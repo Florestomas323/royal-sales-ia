@@ -10,19 +10,62 @@
  *     { "<royalWorkspaceId>": { "url": "https://...railway.app", "clave": "<clave de servicio>" } }
  * Compatibilidad Fase 1: si no está, se usa ROYAL_CITA_BOT_URL +
  * ROYAL_CITA_CLAVES { "<royalWorkspaceId>": "<clave>" }.
+ *
+ * Número compartido (variable NO secreta):
+ *   ROYAL_CITA_COMPARTIDOS = "<workspace>:<anfitrión>[,<workspace>:<anfitrión>]"
+ * El workspace usa la URL del servicio de su anfitrión (el bot que tiene el
+ * número conectado) con SU PROPIA clave. El bot resuelve el workspace por la
+ * clave, así que solo ve los chats de ese workspace. Ver servicioDelWorkspace().
  */
 export interface ServicioBot {
   url: string
   clave: string
+  /** Workspace anfitrión cuya URL se usa (solo si es compartido) */
+  compartidoCon?: string
 }
 
 function texto(v: unknown): string {
   return typeof v === "string" ? v.trim() : ""
 }
 
+/**
+ * Anfitrión de un workspace en ROYAL_CITA_COMPARTIDOS, o null. Entradas mal
+ * formadas, repetidas (gana la primera) o que apuntan a sí mismas se ignoran.
+ */
+export function anfitrionCompartido(
+  workspaceId: string,
+  env: Record<string, string | undefined> = process.env,
+): string | null {
+  for (const parte of texto(env.ROYAL_CITA_COMPARTIDOS).split(/[\s,;]+/)) {
+    const [destino, anfitrion, ...resto] = parte.split(":").map((x) => x.trim())
+    if (resto.length || !ID_WORKSPACE.test(destino || "") || !ID_WORKSPACE.test(anfitrion || "")) continue
+    if (destino !== workspaceId) continue
+    return anfitrion === destino ? null : anfitrion
+  }
+  return null
+}
+
+/**
+ * Servicio bot de un workspace. Si es compartido y su anfitrión tiene servicio,
+ * usa la URL del anfitrión con la clave PROPIA del workspace (nunca la del
+ * anfitrión). Sin clave propia no hay servicio; sin servicio del anfitrión, el
+ * propio (como si no fuera compartido).
+ */
 export function servicioDelWorkspace(
   workspaceId: string,
   env: Record<string, string | undefined> = process.env,
+): ServicioBot | null {
+  const propio = servicioPropio(workspaceId, env)
+  const anfitrion = propio ? anfitrionCompartido(workspaceId, env) : null
+  if (!propio || !anfitrion) return propio
+  const host = servicioPropio(anfitrion, env)
+  if (!host) return propio
+  return { url: host.url, clave: propio.clave, compartidoCon: anfitrion }
+}
+
+function servicioPropio(
+  workspaceId: string,
+  env: Record<string, string | undefined>,
 ): ServicioBot | null {
   if (!workspaceId) return null
   try {
