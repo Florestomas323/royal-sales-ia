@@ -206,6 +206,19 @@ externalCreativeId, clickId, utmSource, utmMedium, utmCampaign, utmContent,
 utmTerm, landingPage, referrer`. Nunca se inventan ids: los conectores futuros
 (Meta primero) los rellenarán.
 
+**Prospecto ↔ campaña de Meta (dic 2026).** `leadsForCampaign`
+(`lib/media-buyer/analyzer.ts`) atribuye, en este orden: (1) elección manual
+(`attributionSource: "manual"`) por `campaignId` local; (2)
+`attribution.externalCampaignId`; (3) `attribution.externalAdId` contenido en
+los anuncios que Meta lista para la campaña (`adIds`, que
+`/api/meta/insights` lee con `getCampaignAds`); (4) `campaignId` local. El paso
+3 existe porque el bot de WhatsApp (Sofía) solo conoce el **anuncio** de origen
+(el referral click-to-WhatsApp trae el ad id, nunca el campaign id). Sin ids no
+hay atribución: el texto del anuncio no se compara con nombres. «Prospectos
+generados» (`generatedLeads` en `lib/campaigns/merged.ts`) cuenta cada
+prospecto del CRM una sola vez por id y suma los leads de formulario que Meta
+reporta y no llegaron al CRM como `max(0, metaLeads − crmLeads)` por campaña.
+
 ### Campañas
 `Campaign.objective: "sales" | "recruiting"` (Clientes / Candidatos).
 `campaignType` (Fase 1) se sigue escribiendo por compatibilidad y se lee vía

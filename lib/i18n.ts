@@ -458,6 +458,7 @@ export const t = {
       noLink: 'Sin enlace disponible',
       adId: 'ID',
       adSet: 'Conjunto',
+      prospects: (n: number) => `${n} ${n === 1 ? 'prospecto' : 'prospectos'} en el CRM desde este anuncio`,
       retry: 'Reintentar',
       preview: {
         title: 'Vista previa del anuncio',
