@@ -155,11 +155,16 @@ export function mergedTotals(rows: MergedCampaign[]): MergedTotals {
  * CRM prospects per Meta ad id, inside the period (`createdAt`, the same rule
  * as the campaign counts). Only the ad id the prospect itself carries is
  * used; a prospect re-attributed by hand no longer counts for its old ad.
+ * Scoped to ONE workspace, the one that owns the campaign.
  */
-export function prospectsByAd(leads: Lead[], period: Period): Map<string, number> {
+export function prospectsByAd(leads: Lead[], period: Period, workspaceId: string): Map<string, number> {
   const from = period.from ? period.from.getTime() : null
   const counts = new Map<string, number>()
   for (const l of leads) {
+    // Only the campaign's OWN workspace: a super admin viewing every
+    // workspace, or a bot number shared by two workspaces, must never let one
+    // distributor's prospect count on another's ad.
+    if (l.workspaceId !== workspaceId) continue
     const adId = l.attribution?.externalAdId
     if (!adId || !isActiveLead(l) || l.attributionSource === "manual") continue
     if (from !== null) {

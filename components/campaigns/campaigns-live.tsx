@@ -67,7 +67,11 @@ export function CampaignsLive() {
     [supported],
   )
   const totals = useMemo(() => mergedTotals(rows), [rows])
-  const byAd = useMemo(() => prospectsByAd(leads, crmPeriod), [leads, crmPeriod])
+  // One count per campaign, each over ITS workspace's prospects only.
+  const byAdPerCampaign = useMemo(
+    () => new Map(metaCampaigns.map((c) => [c.id, prospectsByAd(leads, crmPeriod, c.workspaceId)])),
+    [metaCampaigns, leads, crmPeriod],
+  )
 
   const noData = t.overview.noData
   const stats = [
@@ -125,7 +129,7 @@ export function CampaignsLive() {
       <CampaignsTable campaigns={rows} />
 
       {metaCampaigns.map((c) => (
-        <CampaignAdsSection key={c.id} metaCampaignId={c.externalId ?? null} campaignName={c.name} prospectsByAd={byAd} />
+        <CampaignAdsSection key={c.id} metaCampaignId={c.externalId ?? null} campaignName={c.name} prospectsByAd={byAdPerCampaign.get(c.id)} />
       ))}
 
       {/* Landing → booking funnel of this workspace. Reads its own events; it
