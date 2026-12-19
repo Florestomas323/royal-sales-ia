@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server"
 import { authenticateRequest } from "@/lib/firebase/server-auth"
-import { servicioDelWorkspace } from "@/lib/chatbot/servicio-bot"
+import { servicioDelWorkspace, workspaceConsultado } from "@/lib/chatbot/servicio-bot"
 
 /**
  * GET /api/chatbot?recurso=estado|chats|citas|chat&id=<chatId>
  *
  * Proxy servidor del módulo Chatbot (Fase 1, solo lectura). El workspace sale
- * de la sesión (membership), NUNCA de la petición: el navegador no puede
- * pedir los chats de otra empresa. La clave de servicio del bot vive en
+ * de la sesión (membership); solo el super_admin puede elegir otro con
+ * `?workspaceId=` (selector de workspace). Ver workspaceConsultado(): el
+ * navegador de un cliente no puede pedir los chats de otra empresa. La clave de servicio del bot vive en
  * variables de entorno de Vercel y jamás llega al navegador.
  *
  * Variables (servidor, Vercel): ROYAL_CITA_SERVICIOS JSON
@@ -34,8 +35,9 @@ export async function GET(request: Request) {
   if (!auth.ok) return fail(auth.status, auth.error)
   const { membership } = auth.user
   if (!ROLES.has(membership.role)) return fail(403, "sin_permiso")
-  const workspaceId = membership.workspaceId
-  if (!workspaceId) return fail(403, "sin_workspace")
+  const consulta = workspaceConsultado(membership, new URL(request.url).searchParams.get("workspaceId"))
+  if (!consulta.ok) return fail(consulta.status, consulta.error)
+  const workspaceId = consulta.workspaceId
 
   const url = new URL(request.url)
   const recurso = url.searchParams.get("recurso") || "estado"
