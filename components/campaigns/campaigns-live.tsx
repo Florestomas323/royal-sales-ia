@@ -11,7 +11,7 @@ import { useCan, useWorkspace } from "@/lib/firebase/workspace-context"
 import { reconcileCampaignLinks } from "@/lib/integrations/meta"
 import { useMediaBuyer } from "@/lib/media-buyer/client"
 import { analyzeCampaignPerformance } from "@/lib/media-buyer/analyzer"
-import { mergeCampaigns, mergedTotals } from "@/lib/campaigns/merged"
+import { mergeCampaigns, mergedTotals, prospectsByAd } from "@/lib/campaigns/merged"
 import { CampaignAdsSection } from "@/components/campaigns/campaign-ads-section"
 import { resolvePeriod, type PeriodKey } from "@/lib/metrics"
 import type { InsightsPeriod } from "@/lib/meta/insights"
@@ -67,6 +67,7 @@ export function CampaignsLive() {
     [supported],
   )
   const totals = useMemo(() => mergedTotals(rows), [rows])
+  const byAd = useMemo(() => prospectsByAd(leads, crmPeriod), [leads, crmPeriod])
 
   const noData = t.overview.noData
   const stats = [
@@ -124,7 +125,7 @@ export function CampaignsLive() {
       <CampaignsTable campaigns={rows} />
 
       {metaCampaigns.map((c) => (
-        <CampaignAdsSection key={c.id} metaCampaignId={c.externalId ?? null} campaignName={c.name} />
+        <CampaignAdsSection key={c.id} metaCampaignId={c.externalId ?? null} campaignName={c.name} prospectsByAd={byAd} />
       ))}
 
       {/* Landing → booking funnel of this workspace. Reads its own events; it

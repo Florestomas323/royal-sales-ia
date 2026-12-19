@@ -799,3 +799,72 @@ test("a localCampaignId from another workspace or campaign is ignored", async ()
   assert.equal(res.mirrorsRemoved, 0)
   assert.equal(db.store.has("campaigns/foreign"), true)
 })
+
+/* ------------- Prospectos de WhatsApp (bot) atribuidos por su anuncio ---- */
+
+// Real shape of Impact on 2026-12-19: the "ruleta" is an AD inside the DFW
+// campaign; the bot stores the ad id (click-to-WhatsApp referral), never the
+// campaign id.
+const DFW = { metaCampaignId: "120250170610830578", localCampaignId: "local-dfw", workspaceId: "ws-A",
+  adIds: ["120250191035070578", "120250171735930578"], spend: 7.51, impressions: 1000, clicks: 20,
+  ctr: 2, objective: "sales", campaignName: "DFW | Leads WhatsApp", metaLeads: null, previous: null }
+const botLead = (id, adId, extra = {}) => lead({
+  id, source: "web", campaignName: "Ruleta navideña",
+  attribution: { platform: "web", campaign: "Ruleta navideña", ad: "Ruleta navideña", utmMedium: "whatsapp",
+    ...(adId ? { externalAdId: adId } : {}) },
+  ...extra,
+})
+
+test("a bot prospect is attributed to the campaign that owns its ad", () => {
+  const leads = [botLead("anabel", "120250191035070578"), botLead("eddy", "120250191035070578"), botLead("hilda", "120250191035070578")]
+  const before = analyzeCampaignPerformance([{ ...DFW, adIds: [] }], leads, { period: ALL })
+  assert.equal(before.campaigns[0].crmLeads, 0, "without the ad→campaign link nothing matched (the old 0)")
+  const a = analyzeCampaignPerformance([DFW], leads, { period: ALL })
+  assert.equal(a.campaigns[0].crmLeads, 3)
+  assert.deepEqual(a.campaigns[0].crmLeadIds.sort(), ["anabel", "eddy", "hilda"])
+  assert.equal(a.totals.unattributedLeads, 0)
+})
+
+test("a prospect without ad id or campaign stays unattributed — nothing is guessed from the text", () => {
+  const a = analyzeCampaignPerformance([DFW], [botLead("x", null)], { period: ALL })
+  assert.equal(a.campaigns[0].crmLeads, 0)
+  assert.equal(a.totals.unattributedLeads, 1)
+})
+
+test("an explicit Meta campaign id wins over an ad-id match; a manual choice wins over both", () => {
+  const other = { ...DFW, metaCampaignId: "OTHER", localCampaignId: null, adIds: [] }
+  const explicit = botLead("e", "120250191035070578", { attribution: { platform: "web", externalAdId: "120250191035070578", externalCampaignId: "OTHER" } })
+  assert.equal(leadsForCampaign([explicit], DFW).length, 0)
+  assert.equal(leadsForCampaign([explicit], other).length, 1)
+  const manual = botLead("m", "120250191035070578", { attributionSource: "manual", campaignId: "" })
+  assert.equal(leadsForCampaign([manual], DFW).length, 0)
+})
+
+test("«Prospectos generados» counts each prospect once and adds only Meta form leads not in the CRM", () => {
+  const { mergeCampaigns, mergedTotals, generatedLeads } = require(join(build, "lib/campaigns/merged.js"))
+  const camp = (id, ext) => ({ id, workspaceId: "ws-A", name: id, platform: "meta", status: "active", objective: "sales",
+    spend: 0, leads: 0, revenue: 0, clientId: "", externalId: ext })
+  const m = (metaCampaignId, ids, metaLeads) => ({ metaCampaignId, name: metaCampaignId, crmLeads: ids.length, crmLeadIds: ids,
+    metaLeads, spend: 10, cplCrm: null, revenue: null, roas: null })
+  const rows = mergeCampaigns(
+    [camp("a", "A"), camp("b", "B"), { ...camp("manual", undefined), leads: 2 }],
+    [m("A", ["anabel", "eddy", "hilda"], null), m("B", ["hilda", "z"], 5)],
+  )
+  assert.equal(rows[0].leads, 3, "per-campaign CRM count")
+  // unique CRM {anabel, eddy, hilda, z} = 4 · B: 5 Meta − 2 CRM = 3 more · manual 2
+  assert.equal(generatedLeads(rows), 9)
+  assert.equal(mergedTotals(rows).leads, 9)
+})
+
+test("prospects per ad, inside the period, ignoring manual re-attributions", () => {
+  const { prospectsByAd } = require(join(build, "lib/campaigns/merged.js"))
+  const old = botLead("old", "AD1", { createdAt: "2020-01-01T00:00:00.000Z" })
+  const counts = prospectsByAd([botLead("a", "AD1"), botLead("b", "AD1"), old, botLead("m", "AD1", { attributionSource: "manual" })], resolvePeriod("30d"))
+  assert.equal(counts.get("AD1"), 2)
+})
+
+test("the insights route sends each campaign's ad ids to the client", () => {
+  const route = read("app/api/meta/insights/route.ts")
+  assert.match(route, /adIds: string\[\]/)
+  assert.match(route, /c\.adIds = await adIdsOf\(c\.metaCampaignId\)/)
+})

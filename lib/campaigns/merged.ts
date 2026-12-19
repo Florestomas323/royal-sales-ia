@@ -1,5 +1,7 @@
 import type { CampaignMetrics } from "@/lib/media-buyer/analyzer"
-import type { Campaign } from "@/types"
+import type { Campaign, Lead } from "@/types"
+import { isActiveLead } from "@/lib/leads"
+import type { Period } from "@/lib/metrics"
 
 /**
  * What the Campañas screen shows for one campaign.
@@ -22,6 +24,10 @@ export interface MergedCampaign {
   spend: number | null
   /** CRM leads attributed to this campaign inside the period. */
   leads: number
+  /** Ids of those CRM leads (Meta-linked rows only), for a de-duplicated total. */
+  leadIds: string[]
+  /** Leads Meta itself reports for the campaign (lead forms). `null` = none reported. */
+  metaLeads: number | null
   /** spend / CRM leads — only when both exist. */
   cpl: number | null
   /** Confirmed closed revenue attributed to this campaign. */
@@ -71,6 +77,8 @@ export function mergeCampaigns(
         campaignType: c.campaignType,
         spend: c.spend || null,
         leads: c.leads,
+        leadIds: [],
+        metaLeads: null,
         cpl: c.spend > 0 && c.leads > 0 ? c.spend / c.leads : null,
         revenue: c.revenue || null,
         roas: c.spend > 0 && c.revenue > 0 ? c.revenue / c.spend : null,
@@ -87,6 +95,8 @@ export function mergeCampaigns(
       campaignType: c.campaignType,
       spend: m.spend,
       leads: m.crmLeads,
+      leadIds: m.crmLeadIds,
+      metaLeads: m.metaLeads,
       // The analyzer already refuses to divide without both sides; reusing its
       // value keeps Campañas and Media Buyer from ever disagreeing.
       cpl: m.cplCrm,
@@ -98,6 +108,32 @@ export function mergeCampaigns(
   })
 }
 
+/**
+ * «Prospectos generados»: every prospect the campaigns produced, each ONCE.
+ *
+ *  - CRM prospects attributed to a Meta campaign (by campaign id, by the ad
+ *    they came from, or by hand) are counted by id, so one person two
+ *    campaigns could claim is one prospect.
+ *  - Meta lead-form leads that never reached the CRM are added per campaign
+ *    as `max(0, metaLeads − crmLeads)`: a form lead that did reach the CRM is
+ *    already one of that campaign's CRM prospects and is not counted twice.
+ *  - A manual campaign (no Meta row) contributes its stored count.
+ * Prospects with no campaign of origin are not here: they stay unattributed.
+ */
+export function generatedLeads(rows: MergedCampaign[]): number {
+  const ids = new Set<string>()
+  let extra = 0
+  for (const r of rows) {
+    if (!r.fromMeta) {
+      extra += r.leads
+      continue
+    }
+    for (const id of r.leadIds) ids.add(id)
+    if (r.metaLeads !== null && r.metaLeads > r.leads) extra += r.metaLeads - r.leads
+  }
+  return ids.size + extra
+}
+
 /** Totals derived from the SAME rows the table shows — never recomputed elsewhere. */
 export function mergedTotals(rows: MergedCampaign[]): MergedTotals {
   const spends = rows.map((r) => r.spend).filter((v): v is number => v !== null)
@@ -106,11 +142,31 @@ export function mergedTotals(rows: MergedCampaign[]): MergedTotals {
   const revenue = revenues.length > 0 ? revenues.reduce((a, b) => a + b, 0) : null
   return {
     spend,
-    leads: rows.reduce((s, r) => s + r.leads, 0),
+    leads: generatedLeads(rows),
     revenue,
     // A blended ROAS needs both sides; without attributed revenue it is not
     // "0.0x", it is unknown.
     roas: spend !== null && spend > 0 && revenue !== null ? revenue / spend : null,
     active: rows.filter((r) => r.status === "active").length,
   }
+}
+
+/**
+ * CRM prospects per Meta ad id, inside the period (`createdAt`, the same rule
+ * as the campaign counts). Only the ad id the prospect itself carries is
+ * used; a prospect re-attributed by hand no longer counts for its old ad.
+ */
+export function prospectsByAd(leads: Lead[], period: Period): Map<string, number> {
+  const from = period.from ? period.from.getTime() : null
+  const counts = new Map<string, number>()
+  for (const l of leads) {
+    const adId = l.attribution?.externalAdId
+    if (!adId || !isActiveLead(l) || l.attributionSource === "manual") continue
+    if (from !== null) {
+      const time = Date.parse(l.createdAt ?? "")
+      if (!Number.isFinite(time) || time < from) continue
+    }
+    counts.set(adId, (counts.get(adId) ?? 0) + 1)
+  }
+  return counts
 }

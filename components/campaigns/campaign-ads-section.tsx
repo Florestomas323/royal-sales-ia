@@ -34,9 +34,12 @@ const STATUS_STYLES: Record<AdStatusKind, string> = {
 export function CampaignAdsSection({
   metaCampaignId,
   campaignName,
+  prospectsByAd,
 }: {
   metaCampaignId: string | null
   campaignName: string
+  /** CRM prospects per ad id (period of the screen). Absent = not shown. */
+  prospectsByAd?: Map<string, number>
 }) {
   const { ads, loading, errorCode, detail, reload } = useCampaignAds(metaCampaignId)
   const [openAd, setOpenAd] = useState<CampaignAd | null>(null)
@@ -98,6 +101,11 @@ export function CampaignAdsSection({
                     {ad.adSetName ? ` · ${a.adSet}: ${ad.adSetName}` : ""}
                     {ad.adSetId ? ` (${ad.adSetId})` : ""}
                   </p>
+                  {prospectsByAd && (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      {a.prospects(prospectsByAd.get(ad.id) ?? 0)}
+                    </p>
+                  )}
                 </div>
                 {/* Opens the in-app preview: never Facebook, never Ads Manager. */}
                 <Button

@@ -3,7 +3,7 @@ import { getAdminDb } from "@/lib/firebase/admin"
 import { authenticateRequest, canAccessWorkspace } from "@/lib/firebase/server-auth"
 import { listCampaignLinks } from "@/lib/meta/campaign-links"
 import { readMetaConnection } from "@/lib/meta/connection-store"
-import { getCampaignInsights, type GraphFailure } from "@/lib/meta/graph"
+import { getCampaignAds, getCampaignInsights, type GraphFailure } from "@/lib/meta/graph"
 import { normalizeInsight, periodRanges, type CampaignInsight, type InsightsPeriod } from "@/lib/meta/insights"
 import type { LeadType, UserRole } from "@/types"
 
@@ -34,6 +34,24 @@ export interface InsightsCampaign extends CampaignInsight {
   /** Local Royal Sales IA campaign id from the link, for CRM matching. */
   localCampaignId: string | null
   previous: CampaignInsight | null
+  /**
+   * Ids of the ads Meta lists under this campaign (paused ones included).
+   * Lets the CRM attribute a prospect that only knows the ad it came from —
+   * a click-to-WhatsApp chat handled by the bot carries the ad id, not the
+   * campaign id. Empty when Meta could not list them: such prospects then
+   * stay unattributed, they are never guessed.
+   */
+  adIds: string[]
+}
+
+/** Ad ids of one campaign. A failure only costs the ad-id attribution. */
+async function adIdsOf(metaCampaignId: string): Promise<string[]> {
+  const result = await getCampaignAds(metaCampaignId)
+  if (!result.ok) {
+    console.warn(`[meta/insights] ads of ${metaCampaignId}: ${result.kind} ${result.detail}`)
+    return []
+  }
+  return (result.data.data ?? []).map((ad) => ad.id).filter(Boolean)
 }
 
 export interface InsightsResponse {
@@ -168,6 +186,7 @@ export async function GET(request: Request) {
         objective: link.objective,
         localCampaignId: link.campaignId,
         previous: prevRows.get(row.campaign_id) ?? null,
+        adIds: [],
       })
     }
     for (const link of accountLinks) {
@@ -176,6 +195,9 @@ export async function GET(request: Request) {
       }
     }
   }
+
+  // One light Graph read per linked campaign with data, in parallel.
+  await Promise.all(campaigns.map(async (c) => { c.adIds = await adIdsOf(c.metaCampaignId) }))
 
   console.info(`[meta/insights] scope=${scope ?? "all"} period=${period} campaigns=${campaigns.length} unlinked=${unlinkedCount} noData=${linkedWithoutData.length}`)
   const body: InsightsResponse = {

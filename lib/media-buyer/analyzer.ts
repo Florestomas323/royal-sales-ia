@@ -55,6 +55,8 @@ export interface CampaignMetrics {
   cplMeta: number | null
   /** Leads that actually arrived in Royal Sales IA attributed to this campaign. */
   crmLeads: number
+  /** Ids of the `crmLeads` prospects, so a total can count each person once. */
+  crmLeadIds: string[]
   cplCrm: number | null
   sales: number
   revenue: number | null
@@ -188,7 +190,15 @@ const pct = (n: number) => `${(n * 100).toFixed(0)}%`
  * campaign id, or its local campaignId matches the link's local campaign.
  * Only leads already authorised for the viewer are ever passed in.
  */
-export function leadsForCampaign(leads: Lead[], campaign: Pick<InsightsCampaign, "metaCampaignId" | "localCampaignId" | "workspaceId">): Lead[] {
+export function leadsForCampaign(
+  leads: Lead[],
+  campaign: Pick<InsightsCampaign, "metaCampaignId" | "localCampaignId" | "workspaceId"> &
+    Partial<Pick<InsightsCampaign, "adIds">>,
+): Lead[] {
+  // Ads Meta says belong to this campaign. A WhatsApp prospect (Sofía) only
+  // knows the AD it came from — the click-to-WhatsApp referral carries the
+  // ad id, never the campaign id — so the ad is the link to the campaign.
+  const adIds = new Set((campaign.adIds ?? []).filter(Boolean))
   return leads.filter((l) => {
     if (!isActiveLead(l) || l.workspaceId !== campaign.workspaceId) return false
     // A person's choice is authoritative: a manually attributed lead matches
@@ -197,8 +207,18 @@ export function leadsForCampaign(leads: Lead[], campaign: Pick<InsightsCampaign,
     if (l.attributionSource === "manual") {
       return campaign.localCampaignId !== null && l.campaignId === campaign.localCampaignId
     }
+    const externalCampaignId = l.attribution?.externalCampaignId
+    if (externalCampaignId) {
+      // An explicit campaign id is the strongest automatic signal: it is
+      // never overridden by an ad-id match against another campaign.
+      return (
+        externalCampaignId === campaign.metaCampaignId ||
+        (campaign.localCampaignId !== null && l.campaignId === campaign.localCampaignId)
+      )
+    }
+    const externalAdId = l.attribution?.externalAdId
     return (
-      l.attribution?.externalCampaignId === campaign.metaCampaignId ||
+      (Boolean(externalAdId) && adIds.has(externalAdId as string)) ||
       (campaign.localCampaignId !== null && l.campaignId === campaign.localCampaignId)
     )
   })
@@ -310,6 +330,7 @@ export function analyzeCampaignPerformance(
       metaLeads: c.metaLeads,
       cplMeta: ratio(c.spend, c.metaLeads),
       crmLeads: crm.length,
+      crmLeadIds: crm.map((l) => l.id),
       cplCrm,
       sales,
       revenue,
@@ -452,7 +473,7 @@ export function analyzeCampaignPerformance(
   const knownIds = new Set(campaigns.map((c) => c.metaCampaignId))
   const orphanExternal = leadsInPeriod.filter((l) => l.attribution?.externalCampaignId && !knownIds.has(l.attribution.externalCampaignId))
   if (orphanExternal.length > 0) dataQuality.push({ kind: "crm_leads_without_insights", count: orphanExternal.length, detail: `${orphanExternal.length} prospecto(s) con campaña de Meta sin datos de Insights en este periodo.` })
-  const noCampaign = leadsInPeriod.filter((l) => !l.campaignId && !l.attribution?.externalCampaignId)
+  const noCampaign = leadsInPeriod.filter((l) => !attributed.has(l.id) && !l.campaignId && !l.attribution?.externalCampaignId)
   if (noCampaign.length > 0) dataQuality.push({ kind: "leads_without_campaign", count: noCampaign.length, detail: `${noCampaign.length} prospecto(s) sin campaña ni atribución.` })
   if ((options.linkedWithoutData ?? 0) > 0) dataQuality.push({ kind: "linked_without_data", count: options.linkedWithoutData as number, detail: `${options.linkedWithoutData} campaña(s) asignadas sin datos de Meta en este periodo.` })
 
