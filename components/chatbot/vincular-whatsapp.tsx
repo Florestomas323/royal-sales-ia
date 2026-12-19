@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Loader2, QrCode } from "lucide-react"
 import { auth } from "@/lib/firebase/client"
+import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { Button } from "@/components/ui/button"
 
 interface Vinculacion {
@@ -26,6 +27,7 @@ const MENSAJES: Record<string, string> = {
 }
 
 export function VincularWhatsApp({ onConectado }: { onConectado?: () => void }) {
+  const { workspaceId } = useWorkspace()
   const [datos, setDatos] = useState<Vinculacion | null>(null)
   const [error, setError] = useState("")
   const avisado = useRef(false)
@@ -34,7 +36,8 @@ export function VincularWhatsApp({ onConectado }: { onConectado?: () => void }) 
     try {
       const token = await auth.currentUser?.getIdToken()
       if (!token) throw new Error("sin_sesion")
-      const res = await fetch("/api/chatbot/vinculacion", {
+      const params = workspaceId ? `?${new URLSearchParams({ workspaceId }).toString()}` : ""
+      const res = await fetch(`/api/chatbot/vinculacion${params}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       })
@@ -50,7 +53,7 @@ export function VincularWhatsApp({ onConectado }: { onConectado?: () => void }) 
       const codigo = err instanceof Error ? err.message : ""
       setError(MENSAJES[codigo] || "No se pudo cargar el código de vinculación.")
     }
-  }, [onConectado])
+  }, [onConectado, workspaceId])
 
   useEffect(() => {
     void pedir()

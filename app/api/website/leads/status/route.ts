@@ -5,6 +5,7 @@ import { resolveByKey } from "@/lib/website/integration-store"
 import { allow } from "@/lib/website/rate-limit"
 import { keyLooksValid } from "@/lib/website-leads"
 import { STAGE_LABELS } from "@/lib/constants"
+import { checkExpectedWorkspace, EXPECTED_WORKSPACE_HEADER } from "@/lib/website/workspace-assertion"
 import {
   appointmentNotesFor,
   appointmentStatusFor,
@@ -74,6 +75,13 @@ export async function POST(request: Request) {
       return json({ error: "unauthorized" }, 401)
     }
     const workspaceId = integration.workspaceId
+    // Optional second check (Royal Cita IA, see lib/website/workspace-assertion.ts).
+    // Never echo the key's real workspace: the caller learns only that it is not the one expected.
+    const assertion = checkExpectedWorkspace(request.headers.get(EXPECTED_WORKSPACE_HEADER), workspaceId)
+    if (!assertion.ok) {
+      log(assertion.error, { workspaceId, event: p.event, status: assertion.status })
+      return json({ error: assertion.error }, assertion.status)
+    }
     const db = getAdminDb()
     const leads = db.collection("leads")
     const appointments = db.collection("appointments")
