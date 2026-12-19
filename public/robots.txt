@@ -1,0 +1,14 @@
+# Royal Sales IA — https://www.royalsalesia.com
+# Los rastreadores de búsqueda y de IA pueden leer el sitio público.
+
+User-agent: *
+Allow: /
+
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: ChatGPT-User
+Allow: /
+
+User-agent: GPTBot
+Allow: /
