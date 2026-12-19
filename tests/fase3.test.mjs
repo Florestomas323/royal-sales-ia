@@ -859,8 +859,36 @@ test("«Prospectos generados» counts each prospect once and adds only Meta form
 test("prospects per ad, inside the period, ignoring manual re-attributions", () => {
   const { prospectsByAd } = require(join(build, "lib/campaigns/merged.js"))
   const old = botLead("old", "AD1", { createdAt: "2020-01-01T00:00:00.000Z" })
-  const counts = prospectsByAd([botLead("a", "AD1"), botLead("b", "AD1"), old, botLead("m", "AD1", { attributionSource: "manual" })], resolvePeriod("30d"))
+  const counts = prospectsByAd([botLead("a", "AD1"), botLead("b", "AD1"), old, botLead("m", "AD1", { attributionSource: "manual" })], resolvePeriod("30d"), "ws-A")
   assert.equal(counts.get("AD1"), 2)
+})
+
+test("multi-workspace: each workspace only sees its own prospects on its own campaigns", () => {
+  const { prospectsByAd, mergeCampaigns, generatedLeads } = require(join(build, "lib/campaigns/merged.js"))
+  // Same ad id reaching two workspaces (e.g. a bot number shared by APC and Impact).
+  const a1 = botLead("imp-1", "AD1"), a2 = botLead("imp-2", "AD1")
+  const b1 = botLead("apc-1", "AD1", { workspaceId: "ws-B" })
+  const all = [a1, a2, b1]
+  // Per-ad counts never cross workspaces.
+  assert.equal(prospectsByAd(all, ALL, "ws-A").get("AD1"), 2)
+  assert.equal(prospectsByAd(all, ALL, "ws-B").get("AD1"), 1)
+  // Campaign matching: a campaign linked to ws-A never claims a ws-B prospect,
+  // even when the ad id matches.
+  const campA = { ...DFW, workspaceId: "ws-A", adIds: ["AD1"] }
+  const campB = { ...DFW, metaCampaignId: "CB", localCampaignId: null, workspaceId: "ws-B", adIds: ["AD9"] }
+  const res = analyzeCampaignPerformance([campA, campB], all, { period: ALL })
+  const byId = new Map(res.campaigns.map((c) => [c.metaCampaignId, c]))
+  assert.deepEqual(byId.get(DFW.metaCampaignId).crmLeadIds.sort(), ["imp-1", "imp-2"])
+  assert.equal(byId.get("CB").crmLeads, 0, "the ws-B prospect does not jump to ws-B's other campaign either")
+  // A workspace with its own linked campaign + ad gets its own count, same logic.
+  const campB2 = { ...campB, adIds: ["AD1"] }
+  const res2 = analyzeCampaignPerformance([campA, campB2], all, { period: ALL })
+  assert.deepEqual(res2.campaigns.find((c) => c.metaCampaignId === "CB").crmLeadIds, ["apc-1"])
+  assert.equal(res2.totals.crmLeads, 3, "unique across workspaces, nothing duplicated")
+  // Generated total built only from the rows of ONE workspace stays inside it.
+  const camp = (id, ext, ws) => ({ id, workspaceId: ws, name: id, platform: "meta", status: "active", objective: "sales", spend: 0, leads: 0, revenue: 0, clientId: "", externalId: ext })
+  const rowsA = mergeCampaigns([camp("a", DFW.metaCampaignId, "ws-A")], res2.campaigns)
+  assert.equal(generatedLeads(rowsA), 2)
 })
 
 test("the insights route sends each campaign's ad ids to the client", () => {
