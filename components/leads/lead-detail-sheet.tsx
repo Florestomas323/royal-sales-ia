@@ -33,6 +33,8 @@ import { MVP_HIDDEN } from "@/components/shell/nav-config"
 /** The K sales flow follows the customers screen: hidden together, shown together. */
 const SALES_FLOW_ENABLED = !MVP_HIDDEN.has("/customers")
 import { LeadAppointments } from "@/components/appointments/lead-appointments"
+import { LeadConversation } from "@/components/leads/lead-conversation"
+import { telefonoVisible } from "@/lib/chatbot/vinculo"
 import { canSchedule } from "@/lib/appointments"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -277,6 +279,37 @@ function LeadDetailSheetInner({ lead, open, onOpenChange }: LeadDetailSheetProps
                 <span className="text-muted-foreground">·</span>
                 <span className="truncate">{lead.campaignName || t.leads.noCampaign}</span>
               </SheetDescription>
+              {/* The number itself, always in sight: it is how a prospect is
+                  matched with a WhatsApp chat, so nobody should have to open
+                  «Editar» or scroll the details to read it. */}
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {tel ? (
+                  <a
+                    href={tel}
+                    className="flex items-center gap-1.5 text-base font-semibold tabular-nums text-foreground hover:underline"
+                    aria-label={`${t.leads.detail.phone}: ${telefonoVisible(lead.phone) || lead.phone}`}
+                  >
+                    <Phone className="size-4" />
+                    {telefonoVisible(lead.phone) || lead.phone}
+                  </a>
+                ) : (
+                  <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
+                    <Phone className="size-4" />
+                    {lead.phone ? lead.phone : t.leads.detail.noPhone}
+                  </span>
+                )}
+                {wa && (
+                  <a
+                    href={wa}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                  >
+                    <MessageCircle className="size-3.5" />
+                    wa.me
+                  </a>
+                )}
+              </div>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 {!isRecruiting && leadAmount(lead).closed && (
                   <span className="flex items-center gap-1">
@@ -433,6 +466,7 @@ function LeadDetailSheetInner({ lead, open, onOpenChange }: LeadDetailSheetProps
                 <TabsTrigger value="attribution">
                   {t.leads.detail.tabs.attribution}
                 </TabsTrigger>
+                <TabsTrigger value="conversation">{t.leads.detail.tabs.conversation}</TabsTrigger>
               </TabsList>
 
               <TabsContent value="details" className="pt-4">
@@ -625,6 +659,12 @@ function LeadDetailSheetInner({ lead, open, onOpenChange }: LeadDetailSheetProps
                     <LeadTimeline activities={activities} resolveActor={resolveActor} />
                   )}
                 </div>
+              </TabsContent>
+
+              <TabsContent value="conversation" className="pt-4">
+                {/* Mounted only when the tab is opened: nothing asks the bot
+                    for chats until someone wants to read them. */}
+                <LeadConversation key={lead.id} lead={lead} />
               </TabsContent>
 
               <TabsContent value="attribution" className="pt-4">

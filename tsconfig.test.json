@@ -28,6 +28,7 @@
     "lib/website-leads.ts",
     "app/api/website/leads/route.ts",
     "lib/team.ts",
+    "lib/chatbot/vinculo.ts",
     "lib/team-invitation.ts",
     "app/api/team/invitation/route.ts",
     "app/api/auth/invitation/route.ts",
