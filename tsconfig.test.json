@@ -26,6 +26,7 @@
     "lib/website-lead-status.ts",
     "lib/website/workspace-assertion.ts",
     "lib/chatbot/servicio-bot.ts",
+    "app/api/chatbot/route.ts",
     "app/api/meta/ad-preview/route.ts",
     "lib/meta/campaign-links.ts",
     "lib/campaigns/merged.ts",
