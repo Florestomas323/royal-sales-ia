@@ -23,22 +23,33 @@ export function formLabel(form: string | null | undefined, source: Lead["source"
 }
 
 /**
- * Who hears about a new lead: the admins of ITS workspace (Distribuidor,
- * Asistente) and, when it arrived already assigned, the assignee. Inactive or
- * pending members are skipped, and nobody from another workspace is ever on
- * the list — the filter is by the lead's workspace, not the caller's.
+ * A member who counts for new-lead notifications: in THAT workspace and not
+ * invited-but-not-joined or deactivated. A profile without `status` is an
+ * active member — the same default the Firestore Rules use.
+ */
+function isActiveMemberOf(
+  m: Pick<User, "workspaceId" | "status">,
+  workspaceId: string,
+): boolean {
+  return m.workspaceId === workspaceId && (m.status ?? "active") === "active"
+}
+
+/**
+ * Who hears about a new lead (bell): EVERY active member of ITS workspace,
+ * whatever their role (Distribuidor, Asistente, Vendedor, Lectura…) — the
+ * assignee included, since they are a member too. Rule set by Tomas on 2026-12-20: the whole team of the workspace
+ * hears about every new prospect, not only its admins. Invited or inactive
+ * members are skipped, and nobody from another workspace is ever on the list
+ * — the filter is by the lead's workspace, not the caller's.
  */
 export function recipientsFor(
-  lead: Pick<Lead, "workspaceId" | "assignedToId">,
+  lead: Pick<Lead, "workspaceId"> & Partial<Pick<Lead, "assignedToId">>,
   members: Pick<User, "id" | "workspaceId" | "role" | "status">[],
 ): string[] {
   const ids = new Set<string>()
   for (const m of members) {
-    if (m.workspaceId !== lead.workspaceId) continue
-    if (m.status !== "active") continue
-    const admin = m.role === "client_admin" || m.role === "manager"
-    const assignee = Boolean(lead.assignedToId) && m.id === lead.assignedToId
-    if (admin || assignee) ids.add(m.id)
+    if (!isActiveMemberOf(m, lead.workspaceId)) continue
+    ids.add(m.id)
   }
   return [...ids]
 }
@@ -322,7 +333,7 @@ export function newLeadEmail(
       ${whatsapp ? `<tr><td>${button(whatsapp, "Contactar por WhatsApp", "#25d366", "#ffffff")}</td></tr>` : ""}
     </table>
     <p style="margin:24px 0 0;color:#6b7280;font-size:12px;line-height:1.5">
-      Recibes este correo porque eres Distribuidor o Asistente de ${esc(workspaceName)}.
+      Recibes este correo porque eres parte del equipo de ${esc(workspaceName)}.
       Puedes desactivarlo en Configuración → Perfil.
     </p>
   </td></tr>
@@ -333,20 +344,18 @@ export function newLeadEmail(
   return { subject, text, html }
 }
 
-/** Members eligible to receive the email: same rule as in-app, plus an address. */
 /**
- * Who gets the email: the ADMINS of the lead's workspace (Distribuidor,
- * Asistente) — never Telemarketing, never another workspace — minus anyone
- * who switched the preference off. An absent preference counts as on.
+ * Who gets the email: the same people as the bell — EVERY active member of
+ * the lead's workspace, any role, never another workspace — who has an
+ * address and has not switched the preference off. An absent preference
+ * counts as on.
  */
 export function emailRecipients(
   lead: Pick<Lead, "workspaceId">,
   members: Pick<User, "id" | "workspaceId" | "role" | "status" | "email" | "emailNewLeadNotifications">[],
 ): string[] {
   const emails = members
-    .filter((m) => m.workspaceId === lead.workspaceId)
-    .filter((m) => m.status === "active")
-    .filter((m) => m.role === "client_admin" || m.role === "manager")
+    .filter((m) => isActiveMemberOf(m, lead.workspaceId))
     .filter((m) => m.emailNewLeadNotifications !== false)
     .map((m) => (m.email ?? "").trim().toLowerCase())
     .filter(Boolean)

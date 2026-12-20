@@ -47,6 +47,20 @@ export async function notifyNewLeadServer(
   if (written > 0) await batch.commit()
 
   const emailed = await emailNewLeadServer(lead, form, { appUrl: opts.appUrl, members, workspaceName })
+  // Counts only — never a name, an address or the lead's data — so the
+  // recipients of every new lead can be checked in the Vercel logs.
+  const roles: Record<string, number> = {}
+  for (const m of members) if (recipients.includes(m.id)) roles[m.role] = (roles[m.role] ?? 0) + 1
+  console.log("[notifications] new_lead", JSON.stringify({
+    workspaceId: lead.workspaceId,
+    leadId: lead.id,
+    members: members.length,
+    activeMembers: members.filter((m) => (m.status ?? "active") === "active").length,
+    bell: recipients.length,
+    bellWritten: written,
+    emailed: emailed.length,
+    roles,
+  }))
   return { notified: recipients, emailed }
 }
 
@@ -91,14 +105,21 @@ export async function emailNewLeadServer(
     const to = emailRecipients(lead, members)
     if (to.length === 0) return []
     const mail = newLeadEmail(lead, form, workspaceName, opts.appUrl)
-    const result = await sendEmail({ to, ...mail })
-    if (!result.sent) {
+    // One message per person: the whole team is on the list now, and nobody
+    // should see the other members' addresses in "Para".
+    const results = await Promise.all(to.map((address) => sendEmail({ to: [address], ...mail })))
+    const sent = to.filter((_, i) => results[i].sent)
+    if (sent.length === 0) {
       // Release the claim so a later attempt can retry; the lead is untouched.
       await leadRef.update({ emailNotifiedAt: null })
-      console.error("[notifications] email not sent", JSON.stringify({ leadId: lead.id, workspaceId: lead.workspaceId, reason: result.reason }))
+      console.error("[notifications] email not sent", JSON.stringify({ leadId: lead.id, workspaceId: lead.workspaceId, reason: results[0]?.reason }))
       return []
     }
-    return to
+    if (sent.length < to.length) {
+      // Some got it: the stamp stays so nobody receives it twice on a retry.
+      console.error("[notifications] email partially sent", JSON.stringify({ leadId: lead.id, workspaceId: lead.workspaceId, sent: sent.length, failed: to.length - sent.length }))
+    }
+    return sent
   } catch (err) {
     await leadRef.update({ emailNotifiedAt: null }).catch(() => {})
     console.error("[notifications] email failed", JSON.stringify({ leadId: lead.id, workspaceId: lead.workspaceId, message: err instanceof Error ? err.message : String(err) }))
