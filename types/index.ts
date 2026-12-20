@@ -605,6 +605,8 @@ export interface Attribution {
   metaLeadId?: string
   externalFormId?: string
   externalPageId?: string
+  /** Name of the Facebook page, when the sender reported it. */
+  externalPageName?: string
 }
 
 /**
@@ -951,6 +953,21 @@ export interface WebsiteLeadPayload {
   /** Id in the origin system; used for idempotency. */
   externalId?: string
   receivedAt?: string
+  /**
+   * Meta Lead Ads, forwarded server-to-server (e.g. by Make). `metaLeadId` is
+   * Meta's `leadgen_id`: it makes the payload a Meta lead and is the
+   * idempotency key, so a re-delivery of the same lead never creates a second
+   * prospect.
+   */
+  metaLeadId?: string
+  pageId?: string
+  pageName?: string
+  /** Meta's lead form id and name. */
+  formId?: string
+  formName?: string
+  /** The qualifying question of the form and the person's answer. */
+  qualifyingQuestion?: string
+  qualifyingAnswer?: string
 }
 
 /**
@@ -964,6 +981,8 @@ export interface WebsiteLeadPayload {
 export interface WebFormSubmission {
   /** Which form, e.g. "experiencia-agua". */
   form: string
+  /** City as the form captured it (sales leads have no other place for it). */
+  city?: string
   zip?: string
   /** State or province as the form captured it, e.g. "GA". */
   state?: string

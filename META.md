@@ -333,3 +333,34 @@ Cuando `leads_retrieval` esté concedido, el único paso que falta es:
 El prompt de esta fase usaba `recruitment`; el código ya usaba **`recruiting`**
 en `LeadType`, en las etapas `rec_*` y en los 15 prospectos de producción. Se
 mantiene `recruiting` para no romper datos existentes.
+
+## Lead Ads vía Make → `POST /api/website/leads` (implementado)
+
+Mientras el webhook propio de Lead Ads espera el permiso `leads_retrieval`, los
+leads del formulario de Meta entran por **Make** (plan gratis), que reenvía cada
+lead a la misma entrada server-to-server de los sitios web. No hay sistema
+nuevo: es el mismo parser (`lib/website-leads.ts`) y el mismo helper atómico
+(`createOrReuseLeadAtomic`).
+
+- **Workspace destino = la clave.** Cada workspace (Impact, APC) tiene su propia
+  clave de integración (Configuración → Sitio web). El escenario de Make de una
+  cuenta/página usa la clave de su workspace, en la cabecera
+  `X-Integration-Key` (o `Authorization: Bearer`). Nada del cuerpo elige el
+  tenant. Opcional: `X-Expected-Workspace: <workspaceId>` rechaza con 409 una
+  clave puesta en el escenario equivocado.
+- **Qué lo hace "lead de Meta":** el campo `metaLeadId` (`leadgen_id`). Con él:
+  `source: "meta"`, `attribution.platform: "meta"`, `type` por defecto `sales`,
+  y `webForm` siempre presente con `city`, `zip`, respuestas y
+  `externalId = "meta:<metaLeadId>"`.
+- **Campos:** `metaLeadId`, `name`, `phone`, `email`, `city`, `zip`,
+  `qualifyingQuestion`, `qualifyingAnswer`, `adId`, `campaignId`, `adsetId`,
+  `pageId`, `pageName`, `formId`, `formName`, `type`. Los IDs van como **texto**
+  (entre comillas): un ID de Meta como número JSON pierde precisión, así que un
+  número no exacto se rechaza con 400 en vez de atribuirse a otro anuncio.
+- **Deduplicación:** primero por `webForm.externalId` (mismo lead de Meta → mismo
+  prospecto, aunque cambien teléfono o nombre), luego por workspace + teléfono +
+  nombre (igual que antes).
+- **Atribución:** idéntica a los prospectos de WhatsApp: `attribution.externalAdId`
+  ∈ anuncios de la campaña vinculada (`leadsForCampaign`). Si llega `campaignId`,
+  manda el ID de campaña.
+- Pruebas: `tests/meta-make-leads.test.mjs`.

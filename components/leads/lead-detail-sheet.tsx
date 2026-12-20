@@ -512,6 +512,9 @@ function LeadDetailSheetInner({ lead, open, onOpenChange }: LeadDetailSheetProps
                   {lead.webForm && (
                     <>
                       <InfoRow label={t.leads.detail.webForm.form} value={lead.webForm.form} />
+                      {lead.webForm.city && (
+                        <InfoRow label={t.leads.detail.webForm.city} value={lead.webForm.city} />
+                      )}
                       {lead.webForm.zip && (
                         <InfoRow label={t.leads.detail.webForm.zip} value={lead.webForm.zip} />
                       )}
