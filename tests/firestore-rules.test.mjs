@@ -401,7 +401,8 @@ test("the invitation is only looked up once the email is verified", () => {
   const src = readFileSync(join(root, "lib/firebase/membership.ts"), "utf8")
   const fn = src.slice(src.indexOf("export async function resolveIdentity"))
   const body = fn.slice(0, fn.indexOf("\n  const [profile"))
-  const verifiedCheck = body.indexOf("authUser.emailVerified")
+  // Since 2026-12-20 the guard also refreshes a stale ID token (verified-session.ts).
+  const verifiedCheck = body.indexOf("ensureVerifiedSession(authUser)")
   const lookup = body.indexOf("findInvitation(")
   assert.ok(verifiedCheck !== -1 && lookup !== -1)
   assert.ok(verifiedCheck < lookup, "the verification guard must come before the query")

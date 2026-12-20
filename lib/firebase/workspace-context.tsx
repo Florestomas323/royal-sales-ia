@@ -259,6 +259,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           onReloadUser={async () => {
             if (!user) return
             await user.reload()
+            // reload() does not refresh the ID token the Rules read.
+            if (user.emailVerified) await user.getIdToken(true)
             retry()
           }}
         />

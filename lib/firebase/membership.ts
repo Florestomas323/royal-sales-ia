@@ -12,6 +12,7 @@ import {
 import type { User as AuthUser } from "firebase/auth"
 import { db } from "./client"
 import { TenancyError } from "./errors"
+import { ensureVerifiedSession } from "./verified-session"
 import type { Membership, User, Workspace } from "@/types"
 
 /**
@@ -146,7 +147,11 @@ export async function resolveIdentity(authUser: AuthUser): Promise<ResolveOutcom
     // Verification FIRST: the rule that exposes an invitation demands a
     // verified address, so looking it up beforehand would come back as
     // permission-denied instead of this friendly state.
-    if (!authUser.emailVerified) return { status: "unverified_email" }
+    // …and the TOKEN must say so too: after verifying, the cached ID token
+    // keeps `email_verified: false` until refreshed, and the Rules read the
+    // token (see verified-session.ts). Without this the lookup below failed
+    // with «Missing or insufficient permissions».
+    if (!(await ensureVerifiedSession(authUser))) return { status: "unverified_email" }
     const invitation = authUser.email ? await findInvitation(authUser.email) : null
     if (!invitation) return { status: "no_membership" }
     membership = await claimInvitation(authUser, invitation)
