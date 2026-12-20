@@ -11,7 +11,7 @@ import { CampaignCards } from "@/components/media-buyer/campaign-cards"
 import { RecommendationsPanel } from "@/components/media-buyer/recommendations-panel"
 import { DataQualityPanel } from "@/components/media-buyer/data-quality-panel"
 import { useMediaBuyer } from "@/lib/media-buyer/client"
-import { analyzeCampaignPerformance } from "@/lib/media-buyer/analyzer"
+import { attributeCampaigns } from "@/lib/campaigns/attribution"
 import { useLeads } from "@/lib/firebase/leads"
 import { useWorkspace } from "@/lib/firebase/workspace-context"
 import type { InsightsPeriod } from "@/lib/meta/insights"
@@ -39,14 +39,12 @@ export function MediaBuyerView() {
   // The CRM side must honour the SAME period Meta was queried with: the
   // boundaries come from Phase F's resolvePeriod, so both screens agree.
   const crmPeriod = useMemo(() => resolvePeriod(period), [period])
+  // The SAME attribution Campañas runs (lib/campaigns/attribution.ts): linked
+  // campaigns with no Meta numbers this period still claim their prospects,
+  // so a WhatsApp prospect with an ad id never shows as «Sin campaña» here
+  // while Campañas credits it to a campaign.
   const analysis = useMemo(
-    () =>
-      data
-        ? analyzeCampaignPerformance(data.campaigns, leads, {
-            period: crmPeriod,
-            linkedWithoutData: data.linkedWithoutData.length,
-          })
-        : null,
+    () => (data?.ok ? attributeCampaigns(data, leads, crmPeriod) : null),
     [data, leads, crmPeriod],
   )
   const workspaceNames = useMemo(() => {
@@ -121,7 +119,7 @@ export function MediaBuyerView() {
       )}
 
       {/* Summary */}
-      {!loading && data?.ok && analysis && data.campaigns.length > 0 && (
+      {!loading && data?.ok && analysis && analysis.campaigns.length > 0 && (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <MetricCard label={m.summary.spend} value={noData(analysis.totals.spend) ? m.summary.noData : formatCurrency(analysis.totals.spend as number, true)} muted={noData(analysis.totals.spend)} emphasis />

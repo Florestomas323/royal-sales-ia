@@ -57,6 +57,15 @@ export interface CampaignMetrics {
   crmLeads: number
   /** Ids of the `crmLeads` prospects, so a total can count each person once. */
   crmLeadIds: string[]
+  /**
+   * Of those prospects, how many came from each of this campaign's ads (by
+   * the ad id the bot stores). Computed from the SAME attribution as
+   * `crmLeads`, so the per-ad figures never disagree with the campaign total.
+   * Prospects attributed another way (manual, local campaign) are not here.
+   */
+  crmLeadsByAd: Record<string, number>
+  /** The campaign's ads as Meta lists them (id + name), for that breakdown. */
+  ads: { id: string; name: string | null }[]
   cplCrm: number | null
   sales: number
   revenue: number | null
@@ -311,6 +320,12 @@ export function analyzeCampaignPerformance(
   const peersOf = (workspaceId: string) => base.filter((b) => b.c.workspaceId === workspaceId)
 
   const campaigns: CampaignMetrics[] = base.map(({ c, crm, sales, revenue }) => {
+    const adIds = new Set(c.adIds ?? [])
+    const crmLeadsByAd: Record<string, number> = {}
+    for (const l of crm) {
+      const adId = l.attribution?.externalAdId
+      if (l.attributionSource !== "manual" && adId && adIds.has(adId)) crmLeadsByAd[adId] = (crmLeadsByAd[adId] ?? 0) + 1
+    }
     const cplCrm = ratio(c.spend, crm.length)
     const roas = ratio(revenue, c.spend)
     const metrics: CampaignMetrics = {
@@ -331,6 +346,8 @@ export function analyzeCampaignPerformance(
       cplMeta: ratio(c.spend, c.metaLeads),
       crmLeads: crm.length,
       crmLeadIds: crm.map((l) => l.id),
+      crmLeadsByAd,
+      ads: c.ads ?? [],
       cplCrm,
       sales,
       revenue,
