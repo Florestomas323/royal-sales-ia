@@ -119,3 +119,46 @@ export function workspaceConsultado(
   if (pedido && pedido !== propio) return { ok: false, status: 403, error: "sin_permiso" }
   return { ok: true, workspaceId: propio }
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Acciones sobre UN chat (Retomar / Eliminar), POST /api/chatbot             */
+/* -------------------------------------------------------------------------- */
+
+export type AccionChat = "retomar" | "eliminar"
+
+/** Estados del bot en los que Sofía está callada esperando a una persona. */
+export const ESTADOS_RETOMABLES = ["pausado", "humano"] as const
+
+/** ¿Mostrar «Retomar» para este chat? Mismo criterio que aplica el bot. */
+export function esRetomable(estado: string): boolean {
+  return (ESTADOS_RETOMABLES as readonly string[]).includes(estado)
+}
+
+/**
+ * Quién puede hacer cada acción:
+ *  - retomar: los mismos que ven el módulo (super_admin, client_admin, manager).
+ *  - eliminar: borra la conversación del bot, así que solo el dueño del
+ *    workspace (client_admin) o el super_admin.
+ */
+const ROLES_ACCION: Record<AccionChat, ReadonlySet<string>> = {
+  retomar: new Set(["super_admin", "client_admin", "manager"]),
+  eliminar: new Set(["super_admin", "client_admin"]),
+}
+
+export function puedeAccionChat(rol: string | null | undefined, accion: AccionChat): boolean {
+  return Boolean(rol) && ROLES_ACCION[accion].has(rol as string)
+}
+
+export type CuerpoAccion =
+  | { ok: true; accion: AccionChat; id: string }
+  | { ok: false; error: "accion_invalida" | "id_invalido" }
+
+/** Valida el cuerpo que manda el navegador. El workspace NUNCA sale de aquí. */
+export function leerCuerpoAccion(body: unknown): CuerpoAccion {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>
+  const accion = b.accion
+  if (accion !== "retomar" && accion !== "eliminar") return { ok: false, error: "accion_invalida" }
+  const id = texto(b.id)
+  if (!id || id.length > 128) return { ok: false, error: "id_invalido" }
+  return { ok: true, accion, id }
+}

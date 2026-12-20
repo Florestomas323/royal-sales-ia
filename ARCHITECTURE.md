@@ -364,6 +364,14 @@ de relleno.
   (409 `workspace_mismatch`).
 - **Fuera de Royal:** el ruteo de chats por anuncio/zona y los grupos de aviso viven en
   los ajustes del bot, no en Firestore.
+- **Acciones por conversación (dic 2026):** `POST /api/chatbot { accion, id }` →
+  bot `POST /api/servicio/accion` con la clave del workspace (el bot solo actúa sobre
+  chats de ese workspace; ajeno = 404). `retomar` (super_admin, client_admin, manager)
+  solo en estados `pausado`/`humano`: el chat vuelve a Sofía con su historial.
+  `eliminar` (super_admin, client_admin) borra el chat del bot, nunca el prospecto del
+  CRM; el bot lo rechaza (409) si Sofía está contestando o hay una cita agendada por
+  venir. Helpers en `lib/chatbot/servicio-bot.ts`; pruebas en
+  `tests/chatbot-acciones.test.mjs`.
 
 
 ---

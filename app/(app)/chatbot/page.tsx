@@ -2,14 +2,19 @@
 
 
 /**
- * Módulo Chatbot — Fase 1 (solo lectura).
+ * Módulo Chatbot.
  * Muestra el estado real del bot Royal Cita IA del workspace en sesión:
  * conexión de WhatsApp, chats de Sofía y citas agendadas. Todo viene del
- * proxy servidor /api/chatbot; aquí no hay claves ni workspace elegible.
- * Sin controles todavía: encender/apagar y QR son fases posteriores.
+ * proxy servidor /api/chatbot; aquí no hay claves.
+ * Acciones por conversación (ejecutadas en el bot, vía POST /api/chatbot):
+ *  - Retomar: en chats pausados / esperando a una persona, Sofía vuelve a atender.
+ *  - Eliminar: borra la conversación del bot, con confirmación.
  */
 import { useCallback, useEffect, useState } from "react"
-import { Bot, CalendarClock, Loader2, MessageCircle, RefreshCw } from "lucide-react"
+import { Bot, CalendarClock, Loader2, MessageCircle, Play, RefreshCw, Trash2 } from "lucide-react"
+import { toast } from "sonner"
+import { ConfirmDialog } from "@/components/shared/confirm-dialog"
+import { esRetomable, puedeAccionChat, type AccionChat } from "@/lib/chatbot/servicio-bot"
 import { auth } from "@/lib/firebase/client"; import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -54,6 +59,36 @@ async function pedir<T>(recurso: string, workspaceId: string | null): Promise<T>
   return datos
 }
 
+async function accionChat(accion: AccionChat, id: string, workspaceId: string | null): Promise<void> {
+  const token = await auth.currentUser?.getIdToken()
+  if (!token) throw new Error("sin_sesion")
+  const res = await fetch("/api/chatbot", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ accion, id, ...(workspaceId ? { workspaceId } : {}) }),
+    cache: "no-store",
+  })
+  const datos = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null
+  if (!res.ok || !datos?.ok) throw new Error(datos?.error || `error_${res.status}`)
+}
+
+/** Texto visible del estado del bot (el bot manda claves técnicas). */
+const ESTADO_CHAT: Record<string, string> = {
+  prospecto: "Sofía atiende",
+  pausado: "Pausado",
+  humano: "Esperando a una persona",
+  pide_info: "Pide información",
+  conocido: "Contacto conocido",
+}
+
+const MENSAJES_ACCION: Record<string, string> = {
+  no_esta_pausado: "Esta conversación ya no está pausada. Actualiza la lista.",
+  no_encontrado: "La conversación ya no existe en el bot.",
+  sofia_contestando: "Sofía está contestando ese chat justo ahora. Intenta en unos segundos.",
+  tiene_cita_agendada: "Tiene una cita agendada por venir: no se elimina para no perder la cita ni sus recordatorios.",
+  bot_sin_acciones: "El bot de este workspace todavía no tiene esta función. Hay que actualizarlo.",
+}
+
 const MENSAJES: Record<string, string> = {
   sin_permiso: "Tu rol no tiene acceso al módulo Chatbot todavía.",
   sin_workspace: "Tu cuenta no está asignada a un workspace.",
@@ -64,7 +99,11 @@ const MENSAJES: Record<string, string> = {
   
 }
 
-export default function ChatbotPage() { const { workspaceId } = useWorkspace()
+export default function ChatbotPage() { const { workspaceId, role } = useWorkspace()
+  const puedeRetomar = puedeAccionChat(role, "retomar")
+  const puedeEliminar = puedeAccionChat(role, "eliminar")
+  const [ocupado, setOcupado] = useState<string | null>(null)
+  const [aEliminar, setAEliminar] = useState<ChatResumen | null>(null)
   const [estado, setEstado] = useState<Estado | null>(null)
   const [chats, setChats] = useState<ChatResumen[]>([])
   const [citas, setCitas] = useState<Cita[]>([])
@@ -95,6 +134,25 @@ export default function ChatbotPage() { const { workspaceId } = useWorkspace()
     void cargar()
   }, [cargar])
 
+  async function ejecutar(accion: AccionChat, chat: ChatResumen) {
+    setOcupado(chat.id)
+    try {
+      await accionChat(accion, chat.id, workspaceId)
+      const nombre = chat.nombre || chat.telefono || "el prospecto"
+      toast.success(accion === "retomar" ? `Sofía retomó la conversación con ${nombre}` : `Conversación con ${nombre} eliminada`)
+      if (accion === "eliminar") {
+        setAEliminar(null)
+        setChats((prev) => prev.filter((x) => x.id !== chat.id))
+      }
+      await cargar()
+    } catch (err) {
+      const codigo = err instanceof Error ? err.message : ""
+      toast.error(MENSAJES_ACCION[codigo] || MENSAJES[codigo] || "No se pudo completar la acción.")
+    } finally {
+      setOcupado(null)
+    }
+  }
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -103,7 +161,7 @@ export default function ChatbotPage() { const { workspaceId } = useWorkspace()
             <Bot className="h-6 w-6" /> Chatbot
           </h1>
           <p className="text-sm text-muted-foreground">
-            Sofía atiende tu WhatsApp y agenda citas. Vista de solo lectura.
+            Sofía atiende tu WhatsApp y agenda citas.
           </p>
         </div>
         <Button variant="outline" onClick={() => void cargar()} disabled={cargando}>
@@ -162,17 +220,54 @@ export default function ChatbotPage() { const { workspaceId } = useWorkspace()
               <li key={c.id} className="p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-medium">{c.nombre || c.telefono || "Prospecto"}</p>
-                  <Badge variant="secondary">{c.estado}</Badge>
+                  <Badge variant="secondary">{ESTADO_CHAT[c.estado] || c.estado}</Badge>
                 </div>
                 {c.lugar ? <p className="text-xs text-muted-foreground">{c.lugar}</p> : null}
                 {c.ultimo ? (
                   <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{c.ultimo.texto}</p>
+                ) : null}
+                {(puedeRetomar && esRetomable(c.estado)) || puedeEliminar ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {puedeRetomar && esRetomable(c.estado) ? (
+                      <Button size="sm" disabled={ocupado !== null} onClick={() => void ejecutar("retomar", c)}>
+                        {ocupado === c.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Play className="h-4 w-4" />}
+                        Retomar
+                      </Button>
+                    ) : null}
+                    {puedeEliminar ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={ocupado !== null}
+                        onClick={() => setAEliminar(c)}
+                        aria-label={`Eliminar conversación con ${c.nombre || c.telefono || "prospecto"}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        Eliminar
+                      </Button>
+                    ) : null}
+                  </div>
                 ) : null}
               </li>
             ))}
           </ul>
         )}
       </section>
+
+      <ConfirmDialog
+        open={aEliminar !== null}
+        onOpenChange={(abierto) => { if (!abierto) setAEliminar(null) }}
+        title="¿Eliminar esta conversación?"
+        description={
+          aEliminar
+            ? `Se borra del bot la conversación con ${aEliminar.nombre || aEliminar.telefono || "este prospecto"}. El prospecto del CRM no se borra. Si vuelve a escribir, entra como un chat nuevo. No se puede deshacer.`
+            : ""
+        }
+        actionLabel="Eliminar"
+        destructive
+        busy={aEliminar !== null && ocupado === aEliminar.id}
+        onConfirm={() => { if (aEliminar) void ejecutar("eliminar", aEliminar) }}
+      />
 
       <section className="space-y-3">
         <h2 className="flex items-center gap-2 font-semibold">
