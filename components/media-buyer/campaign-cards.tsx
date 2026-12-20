@@ -91,6 +91,7 @@ export function CampaignCards({
                 <Cell label={c.labels.revenue} value={money(cp.revenue, true)} emphasis />
                 <Cell label={c.labels.roas} value={cp.roas === null ? noData : `${cp.roas.toFixed(2)}x`} emphasis />
               </dl>
+              <AdBreakdown campaign={cp} />
             </li>
           ))}
         </ul>
@@ -102,6 +103,32 @@ export function CampaignCards({
         )}
       </CardContent>
     </Card>
+  )
+}
+
+/**
+ * Prospects per ad, from the same attribution as «Prospectos CRM» (shared
+ * with Campañas). Only ads that brought someone are listed; a prospect
+ * credited to the campaign another way (by hand) is the difference.
+ */
+function AdBreakdown({ campaign }: { campaign: CampaignMetrics }) {
+  const rows = Object.entries(campaign.crmLeadsByAd)
+    .filter(([, n]) => n > 0)
+    .map(([id, n]) => ({ id, n, name: campaign.ads.find((a) => a.id === id)?.name ?? id }))
+    .sort((a, b) => b.n - a.n)
+  if (rows.length === 0) return null
+  return (
+    <div className="flex flex-col gap-1 border-t pt-2 text-xs">
+      <p className="text-muted-foreground">{c.byAd.title}</p>
+      <ul className="flex flex-col gap-0.5">
+        {rows.map((r) => (
+          <li key={r.id} className="flex items-center justify-between gap-3">
+            <span className="min-w-0 truncate">{r.name}</span>
+            <span className="shrink-0 font-mono tabular-nums">{c.byAd.prospects(r.n)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 

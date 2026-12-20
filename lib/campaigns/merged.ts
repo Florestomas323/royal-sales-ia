@@ -1,7 +1,5 @@
 import type { CampaignMetrics } from "@/lib/media-buyer/analyzer"
-import type { Campaign, Lead } from "@/types"
-import { isActiveLead } from "@/lib/leads"
-import type { Period } from "@/lib/metrics"
+import type { Campaign } from "@/types"
 
 /**
  * What the Campañas screen shows for one campaign.
@@ -149,29 +147,4 @@ export function mergedTotals(rows: MergedCampaign[]): MergedTotals {
     roas: spend !== null && spend > 0 && revenue !== null ? revenue / spend : null,
     active: rows.filter((r) => r.status === "active").length,
   }
-}
-
-/**
- * CRM prospects per Meta ad id, inside the period (`createdAt`, the same rule
- * as the campaign counts). Only the ad id the prospect itself carries is
- * used; a prospect re-attributed by hand no longer counts for its old ad.
- * Scoped to ONE workspace, the one that owns the campaign.
- */
-export function prospectsByAd(leads: Lead[], period: Period, workspaceId: string): Map<string, number> {
-  const from = period.from ? period.from.getTime() : null
-  const counts = new Map<string, number>()
-  for (const l of leads) {
-    // Only the campaign's OWN workspace: a super admin viewing every
-    // workspace, or a bot number shared by two workspaces, must never let one
-    // distributor's prospect count on another's ad.
-    if (l.workspaceId !== workspaceId) continue
-    const adId = l.attribution?.externalAdId
-    if (!adId || !isActiveLead(l) || l.attributionSource === "manual") continue
-    if (from !== null) {
-      const time = Date.parse(l.createdAt ?? "")
-      if (!Number.isFinite(time) || time < from) continue
-    }
-    counts.set(adId, (counts.get(adId) ?? 0) + 1)
-  }
-  return counts
 }

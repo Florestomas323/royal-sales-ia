@@ -10,8 +10,8 @@ import { useLeads } from "@/lib/firebase/leads"
 import { useCan, useWorkspace } from "@/lib/firebase/workspace-context"
 import { reconcileCampaignLinks } from "@/lib/integrations/meta"
 import { useMediaBuyer } from "@/lib/media-buyer/client"
-import { analyzeCampaignPerformance } from "@/lib/media-buyer/analyzer"
-import { mergeCampaigns, mergedTotals, prospectsByAd } from "@/lib/campaigns/merged"
+import { attributeCampaigns, prospectsByAdOf } from "@/lib/campaigns/attribution"
+import { mergeCampaigns, mergedTotals } from "@/lib/campaigns/merged"
 import { CampaignAdsSection } from "@/components/campaigns/campaign-ads-section"
 import { resolvePeriod, type PeriodKey } from "@/lib/metrics"
 import type { InsightsPeriod } from "@/lib/meta/insights"
@@ -36,10 +36,13 @@ export function CampaignsLive() {
   // CRM side honours the period Meta was queried with, through Phase F's
   // resolvePeriod — exactly what Media Buyer does.
   const crmPeriod = useMemo(() => resolvePeriod(PERIOD as PeriodKey), [])
-  const metrics = useMemo(
-    () => (data ? analyzeCampaignPerformance(data.campaigns, leads, { period: crmPeriod }).campaigns : []),
+  // The SAME attribution Media Buyer IA runs (lib/campaigns/attribution.ts):
+  // one function, so the two screens cannot drift apart.
+  const analysis = useMemo(
+    () => (data?.ok ? attributeCampaigns(data, leads, crmPeriod) : null),
     [data, leads, crmPeriod],
   )
+  const metrics = useMemo(() => analysis?.campaigns ?? [], [analysis])
   /**
    * Self-healing: an admin opening Campañas runs the explicit mirror sync
    * (POST, manage permission), which reads Meta's live state, so a campaign
@@ -67,10 +70,11 @@ export function CampaignsLive() {
     [supported],
   )
   const totals = useMemo(() => mergedTotals(rows), [rows])
-  // One count per campaign, each over ITS workspace's prospects only.
+  // Per-ad split straight from the shared attribution: each ad only counts
+  // prospects its campaign was credited with, in its own workspace.
   const byAdPerCampaign = useMemo(
-    () => new Map(metaCampaigns.map((c) => [c.id, prospectsByAd(leads, crmPeriod, c.workspaceId)])),
-    [metaCampaigns, leads, crmPeriod],
+    () => new Map(metaCampaigns.map((c) => [c.id, analysis ? prospectsByAdOf(analysis, c.externalId ?? null) : undefined])),
+    [metaCampaigns, analysis],
   )
 
   const noData = t.overview.noData

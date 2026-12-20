@@ -1436,6 +1436,10 @@ export const t = {
           leadToSale: 'Prospecto → venta',
           vsPrevious: 'vs periodo anterior',
         },
+        byAd: {
+          title: 'Prospectos CRM por anuncio',
+          prospects: (n: number) => `${n} ${n === 1 ? 'prospecto' : 'prospectos'}`,
+        },
         linkedWithoutData: (n: number) =>
           n === 1 ? '1 campaña asignada sin datos de Meta en este periodo' : `${n} campañas asignadas sin datos de Meta en este periodo`,
         unlinked: (n: number) =>

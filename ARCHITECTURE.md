@@ -219,6 +219,24 @@ generados» (`generatedLeads` en `lib/campaigns/merged.ts`) cuenta cada
 prospecto del CRM una sola vez por id y suma los leads de formulario que Meta
 reporta y no llegaron al CRM como `max(0, metaLeads − crmLeads)` por campaña.
 
+**Una sola atribución para Campañas y Media Buyer IA (dic 2026).**
+`lib/campaigns/attribution.ts` es el único punto de entrada:
+`attributeCampaigns(insights, leads, period)` → `analyzeCampaignPerformance`
+sobre `attributionRows(insights)`. `CampaignsLive` y `MediaBuyerView` lo llaman
+con la misma respuesta de `/api/meta/insights` y los mismos leads, así que por
+workspace muestran los mismos prospectos por campaña, el mismo CPL CRM y el
+mismo desglose por anuncio (`CampaignMetrics.crmLeadsByAd`, calculado dentro
+del analizador con la misma precedencia; ya no existe un conteo por anuncio
+aparte). `attributionRows` incluye las campañas asignadas **sin datos de Meta
+en el periodo** (`linkedWithoutData`, que ahora traen `localCampaignId`,
+`adIds` y `ads`) con métricas de Meta en `null`: un prospecto que escribió
+desde uno de sus anuncios es de esa campaña aunque ese día no hubiera gasto, en
+vez de caer en «Sin campaña». Su CPL queda «Sin datos» (no hay gasto que
+dividir) y su salud `insufficient`. El aislamiento no cambia:
+`leadsForCampaign` exige `lead.workspaceId === campaign.workspaceId`, así que
+un número de bot compartido (APC/Impact) nunca mueve un prospecto de workspace.
+Pruebas: `tests/atribucion-compartida.test.mjs`.
+
 ### Campañas
 `Campaign.objective: "sales" | "recruiting"` (Clientes / Candidatos).
 `campaignType` (Fase 1) se sigue escribiendo por compatibilidad y se lee vía

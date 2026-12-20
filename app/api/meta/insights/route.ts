@@ -42,16 +42,33 @@ export interface InsightsCampaign extends CampaignInsight {
    * stay unattributed, they are never guessed.
    */
   adIds: string[]
+  /** Same ads with their Meta names, for the per-ad breakdown. */
+  ads: CampaignAdRef[]
 }
 
-/** Ad ids of one campaign. A failure only costs the ad-id attribution. */
-async function adIdsOf(metaCampaignId: string): Promise<string[]> {
+export interface CampaignAdRef {
+  id: string
+  name: string | null
+}
+
+/** Ads of one campaign. A failure only costs the ad-id attribution. */
+async function adsOf(metaCampaignId: string): Promise<CampaignAdRef[]> {
   const result = await getCampaignAds(metaCampaignId)
   if (!result.ok) {
     console.warn(`[meta/insights] ads of ${metaCampaignId}: ${result.kind} ${result.detail}`)
     return []
   }
-  return (result.data.data ?? []).map((ad) => ad.id).filter(Boolean)
+  return (result.data.data ?? []).filter((ad) => Boolean(ad.id)).map((ad) => ({ id: ad.id, name: ad.name ?? null }))
+}
+
+export interface LinkedWithoutData {
+  metaCampaignId: string
+  name: string | null
+  workspaceId: string
+  objective: LeadType
+  localCampaignId: string | null
+  adIds: string[]
+  ads: CampaignAdRef[]
 }
 
 export interface InsightsResponse {
@@ -60,8 +77,12 @@ export interface InsightsResponse {
   range: { since: string; until: string }
   previousRange: { since: string; until: string } | null
   campaigns: InsightsCampaign[]
-  /** Linked campaigns that Meta returned no row for in this period. */
-  linkedWithoutData: { metaCampaignId: string; name: string | null; workspaceId: string; objective: LeadType }[]
+  /**
+   * Linked campaigns that Meta returned no row for in this period. They still
+   * carry their ads and local id: a prospect from one of their ads belongs to
+   * them even in a period with no spend (it is not "sin campaña").
+   */
+  linkedWithoutData: LinkedWithoutData[]
   /** Meta campaigns with data in the ad account but no workspace link (reported, never shown with numbers). */
   unlinkedCount: number
   fetchedAt: string
@@ -187,17 +208,25 @@ export async function GET(request: Request) {
         localCampaignId: link.campaignId,
         previous: prevRows.get(row.campaign_id) ?? null,
         adIds: [],
+        ads: [],
       })
     }
     for (const link of accountLinks) {
       if (!seen.has(link.metaCampaignId)) {
-        linkedWithoutData.push({ metaCampaignId: link.metaCampaignId, name: link.metaCampaignName, workspaceId: link.workspaceId, objective: link.objective })
+        linkedWithoutData.push({
+          metaCampaignId: link.metaCampaignId, name: link.metaCampaignName, workspaceId: link.workspaceId,
+          objective: link.objective, localCampaignId: link.campaignId, adIds: [], ads: [],
+        })
       }
     }
   }
 
   // One light Graph read per linked campaign with data, in parallel.
-  await Promise.all(campaigns.map(async (c) => { c.adIds = await adIdsOf(c.metaCampaignId) }))
+  // Campaigns without spend in the period too: their prospects are still theirs.
+  await Promise.all([...campaigns, ...linkedWithoutData].map(async (c) => {
+    c.ads = await adsOf(c.metaCampaignId)
+    c.adIds = c.ads.map((a) => a.id)
+  }))
 
   console.info(`[meta/insights] scope=${scope ?? "all"} period=${period} campaigns=${campaigns.length} unlinked=${unlinkedCount} noData=${linkedWithoutData.length}`)
   const body: InsightsResponse = {
