@@ -11,11 +11,16 @@
  *  - Eliminar: borra la conversación del bot, con confirmación.
  */
 import { useCallback, useEffect, useState } from "react"
-import { Bot, CalendarClock, Loader2, MessageCircle, Play, RefreshCw, Trash2 } from "lucide-react"
+import { Bot, CalendarClock, ChevronRight, Loader2, MessageCircle, Phone, Play, RefreshCw, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { esRetomable, puedeAccionChat, type AccionChat } from "@/lib/chatbot/servicio-bot"
 import { auth } from "@/lib/firebase/client"; import { useWorkspace } from "@/lib/firebase/workspace-context"
+import { pedirChatbot, type ChatResumen } from "@/lib/chatbot/cliente"
+import { prospectoDelChat, telefonoVisible, whatsappDelBot } from "@/lib/chatbot/vinculo"
+import { useLeads } from "@/lib/firebase/leads"
+import { Conversacion } from "@/components/chatbot/conversacion"
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { VincularWhatsApp } from "@/components/chatbot/vincular-whatsapp"
@@ -28,15 +33,6 @@ interface Estado {
   resumen: { chats: number; teToca: number; citasAgendadas: number }
 }
 
-interface ChatResumen {
-  id: string
-  nombre: string
-  telefono: string
-  estado: string
-  lugar: string
-  actualizado: number
-  ultimo: { rol: string; texto: string; t: number } | null
-}
 
 interface Cita {
   id: string
@@ -47,17 +43,7 @@ interface Cita {
   nombre?: string
 }
 
-async function pedir<T>(recurso: string, workspaceId: string | null): Promise<T> {
-  const token = await auth.currentUser?.getIdToken()
-  if (!token) throw new Error("sin_sesion")
-  const params = new URLSearchParams({ recurso }); if (workspaceId) params.set("workspaceId", workspaceId); const res = await fetch(`/api/chatbot?${params.toString()}`, {
-    headers: { Authorization: `Bearer ${token}` },
-    cache: "no-store",
-  })
-  const datos = (await res.json().catch(() => null)) as (T & { error?: string }) | null
-  if (!res.ok || !datos) throw new Error(datos?.error || `error_${res.status}`)
-  return datos
-}
+const pedir = pedirChatbot
 
 async function accionChat(accion: AccionChat, id: string, workspaceId: string | null): Promise<void> {
   const token = await auth.currentUser?.getIdToken()
@@ -99,7 +85,21 @@ const MENSAJES: Record<string, string> = {
   
 }
 
-export default function ChatbotPage() { const { workspaceId, role } = useWorkspace()
+/** Lee `?chat=<id>&workspaceId=<id>` una vez: así la ficha del prospecto abre aquí su conversación. */
+function chatPedidoEnUrl(): { chat: string; workspaceId: string } | null {
+  if (typeof window === "undefined") return null
+  const q = new URLSearchParams(window.location.search)
+  const chat = q.get("chat") || ""
+  return chat && chat.length <= 128 ? { chat, workspaceId: q.get("workspaceId") || "" } : null
+}
+
+export default function ChatbotPage() { const { workspaceId: workspaceActivo, role, isSuperAdmin } = useWorkspace()
+  // El super admin que llega desde la ficha de un prospecto de otro workspace
+  // consulta ESE workspace; el servidor rechaza esa elección a cualquier otro rol.
+  const [pedidoUrl] = useState(chatPedidoEnUrl)
+  const workspaceId = isSuperAdmin && pedidoUrl?.workspaceId ? pedidoUrl.workspaceId : workspaceActivo
+  const [abierto, setAbierto] = useState<string | null>(pedidoUrl?.chat ?? null)
+  const { leads } = useLeads("all", workspaceId)
   const puedeRetomar = puedeAccionChat(role, "retomar")
   const puedeEliminar = puedeAccionChat(role, "eliminar")
   const [ocupado, setOcupado] = useState<string | null>(null)
@@ -109,6 +109,10 @@ export default function ChatbotPage() { const { workspaceId, role } = useWorkspa
   const [citas, setCitas] = useState<Cita[]>([])
   const [error, setError] = useState("")
   const [cargando, setCargando] = useState(true)
+  const chatAbierto = chats.find((c) => c.id === abierto) ?? null
+  /** Prospecto del CRM de cada conversación, en el workspace que respondió el bot. */
+  const prospectoDe = (c: ChatResumen) =>
+    estado ? prospectoDelChat(c, leads, estado.workspace.id)?.prospecto ?? null : null
 
   const cargar = useCallback(async () => {
     setCargando(true)
@@ -218,14 +222,38 @@ export default function ChatbotPage() { const { workspaceId, role } = useWorkspa
           <ul className="divide-y rounded-lg border">
             {chats.map((c) => (
               <li key={c.id} className="p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="font-medium">{c.nombre || c.telefono || "Prospecto"}</p>
-                  <Badge variant="secondary">{ESTADO_CHAT[c.estado] || c.estado}</Badge>
-                </div>
-                {c.lugar ? <p className="text-xs text-muted-foreground">{c.lugar}</p> : null}
-                {c.ultimo ? (
-                  <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{c.ultimo.texto}</p>
-                ) : null}
+                {/* The whole card opens the full chat; the action buttons
+                    below stay separate so a tap on «Eliminar» never opens it. */}
+                <button
+                  type="button"
+                  onClick={() => setAbierto(c.id)}
+                  className="-m-2 block w-[calc(100%+1rem)] rounded-md p-2 text-left hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-ring"
+                  aria-label={`Abrir la conversación con ${c.nombre || telefonoVisible(c.telefono, true) || "este prospecto"}`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium">{c.nombre || "Sin nombre"}</p>
+                    <span className="flex items-center gap-2">
+                      <Badge variant="secondary">{ESTADO_CHAT[c.estado] || c.estado}</Badge>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </span>
+                  </div>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-sm tabular-nums">
+                    <Phone className="size-3.5 text-muted-foreground" />
+                    {telefonoVisible(c.telefono, true) || (
+                      <span className="text-muted-foreground">Sin número: WhatsApp no lo compartió</span>
+                    )}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {(() => {
+                      const p = prospectoDe(c)
+                      return p ? `Prospecto: ${p.name}` : "Sin prospecto vinculado en el CRM"
+                    })()}
+                  </p>
+                  {c.lugar ? <p className="text-xs text-muted-foreground">{c.lugar}</p> : null}
+                  {c.ultimo ? (
+                    <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{c.ultimo.texto}</p>
+                  ) : null}
+                </button>
                 {(puedeRetomar && esRetomable(c.estado)) || puedeEliminar ? (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {puedeRetomar && esRetomable(c.estado) ? (
@@ -253,6 +281,32 @@ export default function ChatbotPage() { const { workspaceId, role } = useWorkspa
           </ul>
         )}
       </section>
+
+      <Sheet open={abierto !== null} onOpenChange={(v) => { if (!v) setAbierto(null) }}>
+        <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-lg">
+          <SheetHeader className="border-b p-4">
+            <SheetTitle>{chatAbierto?.nombre || "Conversación"}</SheetTitle>
+            <SheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              {chatAbierto ? (
+                <>
+                  <span className="tabular-nums">
+                    {telefonoVisible(chatAbierto.telefono, true) || "Sin número: WhatsApp no lo compartió"}
+                  </span>
+                  {whatsappDelBot(chatAbierto.telefono) ? (
+                    <a href={whatsappDelBot(chatAbierto.telefono) as string} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
+                      wa.me
+                    </a>
+                  ) : null}
+                  <span>{prospectoDe(chatAbierto) ? `Prospecto: ${prospectoDe(chatAbierto)?.name}` : "Sin prospecto vinculado"}</span>
+                </>
+              ) : cargando ? "Cargando…" : "Conversación de Sofía"}
+            </SheetDescription>
+          </SheetHeader>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+            {abierto ? <Conversacion chatId={abierto} workspaceId={workspaceId} /> : null}
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <ConfirmDialog
         open={aEliminar !== null}

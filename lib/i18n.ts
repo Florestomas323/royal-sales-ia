@@ -854,6 +854,7 @@ export const t = {
         details: 'Detalles',
         timeline: 'Historial',
         attribution: 'Atribución',
+        conversation: 'Conversación',
       },
       type: 'Tipo',
       source: 'Fuente',
