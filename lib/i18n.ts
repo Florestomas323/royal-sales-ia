@@ -1335,7 +1335,7 @@ export const t = {
       emailReadOnly: 'Tu correo viene de tu cuenta de acceso y no se edita aquí.',
       notificationsLabel: 'Notificaciones',
       emailNewLeadLabel: 'Recibir correo cuando entre un prospecto nuevo',
-      emailNewLeadDescription: 'Solo Distribuidores y Asistentes del workspace reciben este aviso. Puedes desactivarlo cuando quieras.',
+      emailNewLeadDescription: 'Todo el equipo del workspace recibe este aviso. Puedes desactivarlo cuando quieras.',
       colorLabel: 'Color de tu avatar',
       colorDescription: 'Se usa en el equipo, el embudo y las asignaciones.',
       saved: 'Tu perfil se actualizó.',

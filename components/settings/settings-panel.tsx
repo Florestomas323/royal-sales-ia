@@ -98,9 +98,10 @@ export function SettingsPanel() {
           email={currentUser.email}
           avatarColor={currentUser.avatarColor}
           isSuperAdmin={isSuperAdmin}
-          // Absent means opted in: every admin gets the email until they say no.
+          // Absent means opted in: every member gets the email until they say no.
           emailNewLead={profile?.emailNewLeadNotifications !== false}
-          canReceiveNewLeadEmail={profile?.role === "client_admin" || profile?.role === "manager"}
+          // Every member of the workspace gets the new-lead email, so every one can switch it off.
+          canReceiveNewLeadEmail={Boolean(profile)}
           onSaved={refreshProfile}
         />
       </TabsContent>
