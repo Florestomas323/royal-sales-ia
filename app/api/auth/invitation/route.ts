@@ -61,10 +61,14 @@ export async function POST(request: Request) {
       .collection("users")
       .where("email", "==", email)
       .where("authUid", "==", null)
-      .limit(1)
+      .limit(10)
       .get()
+    // A REVOKED invitation (status "inactive") is not an invitation: the
+    // claim rule would refuse it anyway, so signing up must not be offered.
+    // Filtered here rather than in the query so no new index is needed.
+    const live = snap.docs.some((d) => (d.get("status") ?? "invited") === "invited")
     // Only a boolean leaves the server. No workspace, role or name.
-    return NextResponse.json({ invited: !snap.empty })
+    return NextResponse.json({ invited: live })
   } catch (err) {
     if (isAdminNotConfigured(err)) {
       console.error("[auth/invitation]", err.message)

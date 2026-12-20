@@ -1060,6 +1060,20 @@ export const t = {
       onlyClientAdmin: 'Solo el administrador del workspace puede cambiar roles.',
       selfLocked: 'No puedes cambiar tu propio rol ni desactivarte.',
       invitedLocked: 'Esta persona todavía no acepta la invitación.',
+      revoke: 'Revocar invitación',
+      reactivate: 'Reactivar',
+      resend: 'Reenviar invitación',
+      confirmDeactivateTitle: (name: string) => `¿Desactivar a ${name}?`,
+      confirmRevokeTitle: (name: string) => `¿Revocar la invitación de ${name}?`,
+      confirmDeactivateBody: (role: string) =>
+        `Desactivar bloquea el acceso de esta persona a Royal Sales IA, la quita de las listas de asignación y libera su cupo de ${role}. Podrás reactivarla después si queda un cupo libre.`,
+      confirmRevokeBody: (email: string, role: string) =>
+        `La invitación a ${email} deja de ser válida: esa persona no podrá entrar a Royal Sales IA ni aparecerá en las listas de asignación, y se libera su cupo de ${role}. Podrás reactivarla después si queda un cupo libre.`,
+      revoked: (name: string) => `Se revocó la invitación de ${name} y se liberó su cupo.`,
+      resent: (email: string) => `Se reenvió la invitación a ${email}.`,
+      resendNotSent: (email: string) =>
+        `No se pudo enviar el correo. Pide a la persona que entre en app.royalsalesia.com/login y cree su cuenta con ${email}.`,
+      resendError: 'No se pudo reenviar la invitación',
       noWorkspace: 'Selecciona un workspace concreto para gestionar su equipo.',
     },
     stats: {

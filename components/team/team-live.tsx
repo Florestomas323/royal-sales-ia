@@ -7,7 +7,9 @@ import { SeatLimitError, setMemberStatus, updateMemberRole, useUsers } from "@/l
 import { SEAT_LIMIT, SEAT_ROLES, normalizeSeats, seatCount, seatsFromMembers, totalSeatsUsed } from "@/lib/seats"
 import { describeError } from "@/lib/firebase/errors"
 import { useCan, useWorkspace } from "@/lib/firebase/workspace-context"
-import { ASSIGNABLE_ROLES, canManageMember, canToggleStatus, isSelf, memberLabel, nextStatus } from "@/lib/team"
+import { ASSIGNABLE_ROLES, canManageMember, canResendInvitation, isSelf, memberLabel, nextStatus, statusActionFor } from "@/lib/team"
+import { resendInvitation } from "@/lib/firebase/team-invitations"
+import { ConfirmDialog } from "@/components/shared/confirm-dialog"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import {
@@ -70,6 +72,7 @@ function MemberActions({
   canChangeRole: boolean
 }) {
   const [busy, setBusy] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const manageable = canManageMember(ctx, member)
   const self = isSelf(ctx, member)
   const label = memberLabel(member)
@@ -97,15 +100,21 @@ function MemberActions({
     }
   }
 
+  const statusAction = statusActionFor(member)
+  const roleLabel = ROLE_LABELS[member.role] ?? member.role
+
   async function toggleStatus() {
     const target = nextStatus(member.status as MemberStatus)
     setBusy(true)
     try {
       await setMemberStatus(member.id, target, member.workspaceId || null)
+      setConfirming(false)
       toast.success(t.team.manage.statusUpdated, {
-        description: target === "inactive"
-          ? t.team.manage.deactivated(label)
-          : t.team.manage.activated(label),
+        description: target !== "inactive"
+          ? t.team.manage.activated(label)
+          : statusAction === "revoke"
+            ? t.team.manage.revoked(label)
+            : t.team.manage.deactivated(label),
       })
     } catch (err) {
       if (err instanceof SeatLimitError) {
@@ -118,7 +127,22 @@ function MemberActions({
     }
   }
 
+  async function resend() {
+    setBusy(true)
+    try {
+      const r = await resendInvitation(member.id)
+      if (!r.ok) toast.error(t.team.manage.resendError, { description: r.error })
+      else if (r.sent) toast.success(t.team.manage.resend, { description: t.team.manage.resent(member.email) })
+      else toast.warning(t.team.manage.resend, { description: t.team.manage.resendNotSent(member.email) })
+    } catch (err) {
+      toast.error(t.team.manage.resendError, { description: describeError(err).message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
@@ -155,17 +179,49 @@ function MemberActions({
             {t.team.manage.onlyClientAdmin}
           </p>
         )}
-        {canToggleStatus(member) ? (
-          <DropdownMenuItem disabled={busy} onClick={toggleStatus}>
-            {member.status === "active" ? t.team.manage.deactivate : t.team.manage.activate}
-          </DropdownMenuItem>
-        ) : (
-          <p className="px-1.5 py-1 text-xs text-muted-foreground text-pretty">
-            {t.team.manage.invitedLocked}
-          </p>
+        {/* Status actions write the membership and the seat ledger, which
+            only a workspace admin may write — same gate as roles. */}
+        {canChangeRole && (
+          <>
+            {member.status === "invited" && (
+              <p className="px-1.5 py-1 text-xs text-muted-foreground text-pretty">
+                {t.team.manage.invitedLocked}
+              </p>
+            )}
+            {canResendInvitation(member) && (
+              <DropdownMenuItem disabled={busy} onClick={resend}>
+                {t.team.manage.resend}
+              </DropdownMenuItem>
+            )}
+            {statusAction === "reactivate" ? (
+              <DropdownMenuItem disabled={busy} onClick={toggleStatus}>
+                {t.team.manage.reactivate}
+              </DropdownMenuItem>
+            ) : (
+              // Opens the confirmation; the write happens only on "confirm".
+              <DropdownMenuItem variant="destructive" disabled={busy} onClick={() => setConfirming(true)}>
+                {statusAction === "revoke" ? t.team.manage.revoke : t.team.manage.deactivate}
+              </DropdownMenuItem>
+            )}
+          </>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+    <ConfirmDialog
+      open={confirming}
+      onOpenChange={setConfirming}
+      destructive
+      busy={busy}
+      title={statusAction === "revoke"
+        ? t.team.manage.confirmRevokeTitle(label)
+        : t.team.manage.confirmDeactivateTitle(label)}
+      description={statusAction === "revoke"
+        ? t.team.manage.confirmRevokeBody(member.email, roleLabel)
+        : t.team.manage.confirmDeactivateBody(roleLabel)}
+      actionLabel={statusAction === "revoke" ? t.team.manage.revoke : t.team.manage.deactivate}
+      onConfirm={toggleStatus}
+    />
+    </>
   )
 }
 

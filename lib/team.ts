@@ -48,15 +48,37 @@ export function isSelf(ctx: { userId: string | null }, member: Pick<User, "id">)
 }
 
 /**
- * An invited person has not signed in yet, so their status is driven by the
- * invitation flow and must not be flipped by hand.
+ * The one status action a member's menu offers.
+ *
+ *  - `deactivate`: an active member loses access and leaves assignment lists.
+ *  - `revoke`: a pending invitation is cancelled (status → inactive). The
+ *    profile can no longer be claimed — the claim rule requires `invited` —
+ *    and the seat it reserved is released in the same transaction.
+ *  - `reactivate`: back to active, or to `invited` for someone who never
+ *    signed in (setMemberStatus decides), taking a seat only if one is free.
+ *
+ * Invited members used to get no action at all, which left a pending
+ * invitation holding its seat with no way to release it from the app.
  */
+export type MemberStatusAction = "deactivate" | "revoke" | "reactivate"
+
+export function statusActionFor(member: Pick<User, "status">): MemberStatusAction {
+  if (member.status === "inactive") return "reactivate"
+  return member.status === "invited" ? "revoke" : "deactivate"
+}
+
+/** Every status has its action now; kept for callers that ask. */
 export function canToggleStatus(member: Pick<User, "status">): boolean {
-  return member.status === "active" || member.status === "inactive"
+  return member.status === "active" || member.status === "inactive" || member.status === "invited"
 }
 
 export function nextStatus(current: MemberStatus): MemberStatus {
-  return current === "active" ? "inactive" : "active"
+  return current === "inactive" ? "active" : "inactive"
+}
+
+/** A pending invitation: never signed in, still claimable. */
+export function canResendInvitation(member: Pick<User, "status" | "authUid">): boolean {
+  return member.status === "invited" && (member.authUid ?? null) === null
 }
 
 /** Only members of that workspace, and never an inactive one. */
