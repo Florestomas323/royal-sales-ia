@@ -32,6 +32,22 @@ function httpUrl(v: string | null): string | null {
   }
 }
 
+/**
+ * A platform identifier (Meta lead, ad, campaign, page, form). Ids travel as
+ * strings: Meta's are wider than a JS number can hold exactly, so an id sent
+ * as an unquoted JSON number is only accepted when it is still exact — never
+ * silently rounded into another ad's id. Returns "" when absent, null when
+ * too long, undefined when not a usable id.
+ */
+function idStr(v: unknown, max: number): string | null | undefined {
+  if (v === undefined || v === null || v === "") return ""
+  if (typeof v === "number") return Number.isSafeInteger(v) && v >= 0 ? String(v) : undefined
+  if (typeof v !== "string") return undefined
+  const s = v.trim()
+  if (s.length > max) return null
+  return s === "" || /^[A-Za-z0-9_.:-]+$/.test(s) ? s : undefined
+}
+
 function str(v: unknown, max: number): string | null {
   if (v === undefined || v === null) return ""
   if (typeof v !== "string") return null
@@ -75,7 +91,29 @@ export function parseWebsiteLead(body: unknown): { ok: true; payload: WebsiteLea
   if (email === null) errors.push({ field: "email", reason: "too_long" })
   else if (email && !EMAIL.test(email)) errors.push({ field: "email", reason: "invalid" })
 
-  const type = pick(b.type, b.leadType)
+  // Meta Lead Ads (forwarded by Make or similar). The lead id is what makes
+  // a payload a Meta lead; everything else is optional, as Meta reports it.
+  const metaIds: Record<string, string | null | undefined> = {
+    metaLeadId: idStr(pick(b.metaLeadId, b.leadgenId, b.leadgen_id), MAX.externalId),
+    pageId: idStr(pick(b.pageId, b.page_id), MAX.utm),
+    formId: idStr(pick(b.formId, b.form_id), MAX.utm),
+  }
+  for (const [k, v] of Object.entries(metaIds)) {
+    if (v === null) errors.push({ field: k as keyof WebsiteLeadPayload, reason: "too_long" })
+    else if (v === undefined) errors.push({ field: k as keyof WebsiteLeadPayload, reason: "invalid" })
+  }
+  const isMeta = Boolean(metaIds.metaLeadId)
+  const pageName = str(b.pageName, MAX.utm)
+  const formName = str(b.formName, MAX.form)
+  const qualifyingQuestion = str(b.qualifyingQuestion, MAX.answerKey)
+  const qualifyingAnswer = str(b.qualifyingAnswer, MAX.answerValue)
+  for (const [k, v] of Object.entries({ pageName, formName, qualifyingQuestion, qualifyingAnswer })) {
+    if (v === null) errors.push({ field: k as keyof WebsiteLeadPayload, reason: "too_long" })
+  }
+
+  // A Meta lead form is a sales form unless it says otherwise; a website
+  // must still say which pipeline its lead belongs to.
+  const type = pick(b.type, b.leadType) ?? (isMeta ? "sales" : undefined)
   if (type !== "sales" && type !== "recruiting") errors.push({ field: "type", reason: "invalid" })
 
   const city = str(b.city, MAX.city)
@@ -92,10 +130,18 @@ export function parseWebsiteLead(body: unknown): { ok: true; payload: WebsiteLea
   const clickId = str(pick(b.clickId, b.fbclid, b.gclid, b.ttclid), MAX.clickId)
 
   // Platform identifiers, when the landing page captured them.
+  const adIds = {
+    adId: idStr(pick(b.adId, b.ad_id, metaObj.adId), MAX.utm),
+    adsetId: idStr(pick(b.adsetId, b.adset_id, metaObj.adsetId), MAX.utm),
+    campaignId: idStr(pick(b.campaignId, b.campaign_id, metaObj.campaignId), MAX.utm),
+  }
+  for (const [k, v] of Object.entries(adIds)) {
+    if (v === undefined) errors.push({ field: k as keyof WebsiteLeadPayload, reason: "invalid" })
+  }
   const ads = {
-    adId: str(pick(b.adId, metaObj.adId), MAX.utm),
-    adsetId: str(pick(b.adsetId, metaObj.adsetId), MAX.utm),
-    campaignId: str(pick(b.campaignId, metaObj.campaignId), MAX.utm),
+    adId: adIds.adId ?? "",
+    adsetId: adIds.adsetId ?? "",
+    campaignId: adIds.campaignId ?? "",
     adName: str(pick(b.adName, metaObj.adName), MAX.utm),
     adsetName: str(pick(b.adsetName, metaObj.adsetName), MAX.utm),
     campaignName: str(pick(b.campaignName, metaObj.campaignName), MAX.utm),
@@ -154,6 +200,13 @@ export function parseWebsiteLead(body: unknown): { ok: true; payload: WebsiteLea
     ...(receivedAt ? { receivedAt } : {}),
     ...(consent === undefined ? {} : { consent }),
     ...(answers ? { answers } : {}),
+    ...(isMeta ? { metaLeadId: metaIds.metaLeadId as string } : {}),
+    ...(metaIds.pageId ? { pageId: metaIds.pageId } : {}),
+    ...(metaIds.formId ? { formId: metaIds.formId } : {}),
+    ...(pageName ? { pageName } : {}),
+    ...(formName ? { formName } : {}),
+    ...(qualifyingQuestion ? { qualifyingQuestion } : {}),
+    ...(qualifyingAnswer ? { qualifyingAnswer } : {}),
   }
   return { ok: true, payload }
 }
@@ -172,8 +225,12 @@ export function buildWebsiteLead(
   payload: WebsiteLeadPayload,
   now: string,
 ): Omit<Lead, "id"> {
+  // A Meta Lead Ads lead is Meta's, not the website's: same model, its own
+  // origin. Attribution to a campaign then works exactly like a WhatsApp
+  // prospect's — by `externalAdId` (and `externalCampaignId` when present).
+  const isMeta = Boolean(payload.metaLeadId)
   const attribution: Attribution = {
-    platform: "web",
+    platform: isMeta ? "meta" : "web",
     ...(payload.utmCampaign ? { campaign: payload.utmCampaign } : {}),
     ...(payload.utmSource ? { utmSource: payload.utmSource } : {}),
     ...(payload.utmMedium ? { utmMedium: payload.utmMedium } : {}),
@@ -195,20 +252,37 @@ export function buildWebsiteLead(
     ...(payload.adName ? { ad: payload.adName } : {}),
     ...(payload.adUrl ? { adUrl: payload.adUrl } : {}),
     ...(payload.adPreviewUrl ? { adPreviewUrl: payload.adPreviewUrl } : {}),
+    ...(payload.metaLeadId ? { metaLeadId: payload.metaLeadId } : {}),
+    ...(payload.pageId ? { externalPageId: payload.pageId } : {}),
+    ...(payload.pageName ? { externalPageName: payload.pageName } : {}),
+    // Meta's form id is the real external form id; it wins over a site slug.
+    ...(payload.formId ? { externalFormId: payload.formId } : {}),
   }
 
+  // The qualifying answer is one more answer of the form, under its question.
+  const answers: Record<string, string> | undefined =
+    payload.qualifyingAnswer
+      ? { ...(payload.answers ?? {}), [payload.qualifyingQuestion || "Pregunta calificadora"]: payload.qualifyingAnswer }
+      : payload.answers
+  // Idempotency key. Meta's lead id is namespaced so it can never equal a
+  // website's own submission id.
+  const externalId = payload.metaLeadId ? `meta:${payload.metaLeadId}` : payload.externalId
+  const formLabel = payload.form || (isMeta ? payload.formName || payload.formId || "Meta Lead Ads" : undefined)
+
   // Everything the standard lead fields cannot hold, kept together.
-  const webForm: WebFormSubmission | undefined = payload.form
+  // A Meta lead always gets one, so its lead id is stored for idempotency.
+  const webForm: WebFormSubmission | undefined = formLabel
     ? {
-        form: payload.form,
+        form: formLabel,
+        ...(isMeta && payload.city ? { city: payload.city } : {}),
         ...(payload.zip ? { zip: payload.zip } : {}),
         ...(payload.state ? { state: payload.state } : {}),
-        ...(payload.answers ? { answers: payload.answers } : {}),
+        ...(answers ? { answers } : {}),
         ...(payload.gift ? { gift: payload.gift } : {}),
         ...(payload.giftId ? { giftId: payload.giftId } : {}),
         ...(payload.schedulePreference ? { schedulePreference: payload.schedulePreference } : {}),
         ...(payload.consent === undefined ? {} : { consent: payload.consent }),
-        ...(payload.externalId ? { externalId: payload.externalId } : {}),
+        ...(externalId ? { externalId } : {}),
         ...(payload.receivedAt ? { receivedAt: payload.receivedAt } : {}),
       }
     : undefined
@@ -218,9 +292,9 @@ export function buildWebsiteLead(
     name: payload.name,
     phone: payload.phone,
     email: payload.email ?? "",
-    source: "web",
+    source: isMeta ? "meta" : "web",
     campaignId: "",
-    campaignName: payload.utmCampaign ?? "",
+    campaignName: payload.campaignName ?? payload.utmCampaign ?? "",
     ...(webForm ? { webForm } : {}),
     // Placeholders: scoring is pending (see LEAD_SCORING_ENABLED).
     score: PENDING_LEAD_SCORE,

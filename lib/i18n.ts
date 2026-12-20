@@ -809,6 +809,7 @@ export const t = {
       webForm: {
         title: 'Respuestas del formulario',
         form: 'Formulario',
+        city: 'Ciudad',
         zip: 'Código postal',
         state: 'Estado',
         gift: 'Promoción',
