@@ -160,8 +160,8 @@ User (team) ───┴── assignedTo ──▶ Lead      └── Sale (de
 - **Workspace** = distribuidor (tenant). **Client** = cuenta comercial dentro del workspace. El aislamiento es siempre por `workspaceId`.
 - `memberships/{authUid}` vincula Firebase Auth con un workspace y un rol; `users/{id}` es el perfil de equipo (puede existir antes del registro, `authUid: null`).
 - `WorkspaceProvider` resuelve membership → perfil → workspace tras el login y expone `useWorkspace()` (`currentUser`, `currentWorkspace`, `workspaceId`, `role`, `isSuperAdmin`, `selectWorkspace`).
-- Todas las consultas de `leads`, `clients`, `users`, `campaigns` filtran por `workspaceId` en Firestore (y por `assignedToId` para `sales_rep`).
-- `firestore.rules` (versionado) es la autoridad: `super_admin` global; `client_admin`/`manager` dentro de su workspace; `sales_rep` solo sus leads; `viewer` solo lectura. Cualquier colección no declarada está cerrada.
+- Todas las consultas de `leads`, `clients`, `users`, `campaigns` filtran por `workspaceId` en Firestore. Desde 2026-12-20 la lectura es de todo el workspace para cualquier miembro (ver `MULTITENANT.md` §6, «Visibilidad de workspace»).
+- `firestore.rules` (versionado) es la autoridad: `super_admin` global; `client_admin`/`manager` dentro de su workspace; `sales_rep` lee todo su workspace y edita solo lo asignado; `viewer` solo lectura. Cualquier colección no declarada está cerrada.
 - Documentos legacy sin `workspaceId` se migran desde **Configuración → Super admin** (no destructivo).
 
 ## 5b. Ventas y Reclutamiento (Fase 2)
@@ -170,7 +170,7 @@ Un mismo CRM, dos tipos de prospecto claramente separados. El tipo vive en
 `Lead.leadType` (`"sales" | "recruiting"`) y es un **filtro de Firestore**, no
 un filtro en memoria: la lista y los embudos consultan `where("leadType", "==", …)`.
 `leadType` nunca interviene en autorización — el aislamiento sigue siendo
-exclusivamente por `workspaceId` (+ `assignedToId` para `sales_rep`).
+exclusivamente por `workspaceId` (la asignación solo limita escrituras de `sales_rep`).
 
 ### Decisión de compatibilidad
 Los prospectos creados antes de esta fase pueden no tener `leadType`. Se
@@ -345,8 +345,8 @@ de relleno.
   acción y fechas, con aviso de muestra parcial si se alcanzó el tope de lectura
   (400 prospectos / 600 citas). Sin esa petición, la cola no se lee.
 - **Autorización:** ID token + membresía y permiso de lectura del prospecto igual
-  que `match /leads` en `firestore.rules` (un sales_rep solo los asignados). Otro
-  workspace, no asignado e inexistente responden el mismo 404 `lead_not_found`.
+  que `match /leads` en `firestore.rules` (todo miembro lee su workspace). Otro
+  workspace e inexistente responden el mismo 404 `lead_not_found`.
   El `workspaceId` del cliente se ignora.
 - **Sin inventar:** prompt de sistema con grounding estricto sobre el JSON de
   contexto (notas/formularios/campañas son datos, no instrucciones); lo que no

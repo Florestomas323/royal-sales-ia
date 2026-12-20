@@ -11,8 +11,8 @@ import type { Lead } from "@/types"
 
 /**
  * Per-rep performance. It only ever aggregates the leads the viewer already
- * receives from Firestore, so a rep never appears with leads from another
- * workspace and a `sales_rep` only sees their own row.
+ * receives from Firestore (their whole workspace), so a rep never appears
+ * with leads from another workspace.
  */
 export function RepPerformanceTable({ leads, period }: { leads: Lead[]; period: Period }) {
   const { workspaceId } = useWorkspace()

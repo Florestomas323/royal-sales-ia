@@ -6,6 +6,7 @@ import {
   type DocumentData, type Query,
 } from "firebase/firestore"
 import type { FieldValue } from "firebase/firestore"
+import { useReadScope } from "./read-scope"
 import { db } from "./client"
 import { useWorkspace } from "./workspace-context"
 import { sortForAgenda } from "@/lib/appointments"
@@ -214,17 +215,19 @@ export async function setAppointmentStatus(
 }
 
 /**
- * Live appointments the caller is allowed to see. A sales_rep query is pinned
- * to their own `assignedToId`, matching the Rules: an unfiltered list from a
- * rep would be denied by Firestore.
+ * Live appointments of the workspace. Every member reads all of them since
+ * 2026-12-20 (lib/workspace-visibility.ts); the query stays pinned to the
+ * workspace, which is what the Rules require.
  */
 export function useAppointments() {
   const { workspaceId, isSuperAdmin, role, membership, status } = useWorkspace()
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
-  const ownOnly = role === "sales_rep"
-  const ownUserId = membership?.userId ?? null
+  // Workspace-wide reads for every member (lib/workspace-visibility.ts).
+  const scope = useReadScope()
+  const ownUserId = scope.assignedToId
+  const ownOnly = ownUserId !== null
 
   useEffect(() => {
     if (status !== "ready") return
@@ -254,6 +257,7 @@ export function useAppointments() {
         setLoading(false)
       },
       (err) => {
+        if (scope.handleDenied(err)) return
         console.error("[firestore] appointments subscription failed:", err)
         setError(err)
         setLoading(false)
@@ -271,15 +275,16 @@ export function useAppointments() {
  * Security Rules are NOT filters: a query has to be narrow enough that every
  * document it could return is already permitted, or Firestore denies the whole
  * thing. So this is scoped by the LEAD's real `workspaceId` (not the sidebar's,
- * which may differ for a super admin) and, for a sales_rep, by their own
- * `assignedToId` — exactly the shape the Rules allow.
+ * which may differ for a super admin) — exactly the shape the Rules allow.
  */
 export function useLeadAppointments(leadId: string | null, workspaceId: string | null) {
   const { status, role, membership } = useWorkspace()
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [loading, setLoading] = useState(Boolean(leadId))
-  const ownOnly = role === "sales_rep"
-  const ownUserId = membership?.userId ?? null
+  // Workspace-wide reads for every member (lib/workspace-visibility.ts).
+  const scope = useReadScope()
+  const ownUserId = scope.assignedToId
+  const ownOnly = ownUserId !== null
 
   useEffect(() => {
     // Without a workspace the query cannot be scoped, so it is not issued.
@@ -301,6 +306,7 @@ export function useLeadAppointments(leadId: string | null, workspaceId: string |
         setLoading(false)
       },
       (err) => {
+        if (scope.handleDenied(err)) return
         console.error("[firestore] lead appointments failed:", err)
         setAppointments([])
         setLoading(false)

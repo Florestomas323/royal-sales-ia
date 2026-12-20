@@ -140,11 +140,15 @@ test("aislamiento: un admin de otro workspace recibe el MISMO 404 que un prospec
   assert.equal(usageDocs().length, 0, "un rechazo no consume cupo")
 })
 
-test("sales_rep no asignado → 404; asignado → 200", async () => {
+test("sales_rep: lee cualquier prospecto de SU workspace (asignado o no); otro workspace → 404", async () => {
+  // Visibilidad de workspace (2026-12-20): el no asignado también lo ve.
   reset(member("sales_rep", "ws-alpha", "rep-2"))
-  const denied = await post({ leadId: "L1", intent: "summary" })
-  assert.equal(denied.status, 404)
-  assert.equal(calls.length, 0)
+  const notAssigned = await post({ leadId: "L1", intent: "summary" })
+  assert.equal(notAssigned.status, 200)
+  // Aislamiento intacto: un rep de otro workspace recibe 404.
+  reset(member("sales_rep", "ws-beta", "rep-b"))
+  const cross = await post({ leadId: "L1", intent: "summary", workspaceId: "ws-alpha" })
+  assert.equal(cross.status, 404)
   reset(member("sales_rep", "ws-alpha", "rep-1"))
   const ok = await post({ leadId: "L1", intent: "summary" })
   assert.equal(ok.status, 200)
@@ -233,11 +237,12 @@ test("grounding: contexto real, fechas en zona del workspace, sin PII y notas tr
   assert.ok(!sent.includes("Cierre"))
 })
 
-test("sales_rep: sin agregados de la campaña ni gasto Meta (solo ve lo suyo)", async () => {
+test("sales_rep: ve los agregados CRM de la campaña pero no el gasto Meta", async () => {
   reset(member("sales_rep", "ws-alpha", "rep-1"))
   await post({ leadId: "L1", intent: "campaign" })
   const user = calls[0].messages.at(-1).text
-  assert.match(user, /"resumenCRM":"no disponible: tu rol solo ve sus propios prospectos"/)
+  assert.ok(!user.includes("tu rol solo ve sus propios prospectos"))
+  // El gasto publicitario sigue siendo solo de Distribuidor/Asistente.
   assert.match(user, /"metaAds":"no disponible/)
 })
 
@@ -303,16 +308,16 @@ test("«¿A quién llamo primero y por qué?» → cola real del workspace, en o
   assert.ok(!user.includes("Pérez"), "solo inicial del apellido")
 })
 
-test("cola para sales_rep: solo sus prospectos asignados", async () => {
+test("cola para sales_rep: todo el workspace, también lo asignado a otros", async () => {
   reset(member("sales_rep", "ws-alpha", "rep-1"))
   seedQueue()
   await post({ leadId: "L1", intent: "call_priority" })
   const user = calls[0].messages.at(-1).text
   const ctx = JSON.parse(user.slice(user.indexOf("<contexto_json>") + 15, user.indexOf("</contexto_json>")))
-  assert.equal(ctx.colaDelWorkspace.alcance, "mis prospectos asignados")
+  assert.equal(ctx.colaDelWorkspace.alcance, "todo el workspace")
   const names = ctx.colaDelWorkspace.primeros.map((p) => p.nombre)
   assert.ok(names.includes("Carlos P."))
-  assert.ok(!names.includes("Lucía G."), "Lucía está asignada a otro rep")
+  assert.ok(names.includes("Lucía G."), "Lucía (asignada a otro rep) también se ve")
 })
 
 test("sin pedir priorizar, la cola no se lee y el prompt obliga a decir que solo ve este prospecto", async () => {

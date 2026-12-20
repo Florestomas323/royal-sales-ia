@@ -14,6 +14,7 @@ import {
   type DocumentData,
   type QueryConstraint,
 } from "firebase/firestore"
+import { useReadScope } from "./read-scope"
 import { auth, db } from "./client"
 import { useWorkspace } from "./workspace-context"
 import { PLATFORMS } from "@/lib/constants"
@@ -460,9 +461,9 @@ export async function createLead(input: NewLeadInput): Promise<CreateLeadResult>
 }
 
 /**
- * Hook that subscribes to the leads of the active workspace.
- * sales_rep accounts are automatically restricted to their own leads, which
- * is also what Security Rules require for the query to be allowed.
+ * Hook that subscribes to the leads of the active workspace. Every member
+ * (Telemarketing included) reads the whole workspace since 2026-12-20; the
+ * assignee is who is responsible, not who may look.
  */
 /**
  * @param leadType  Ventas / Reclutamiento / todos.
@@ -481,7 +482,9 @@ export function useLeads(leadType: LeadTypeFilter = "all", workspaceOverride: st
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
 
-  const assignedToId = role === "sales_rep" ? membership?.userId : undefined
+  // Workspace-wide reads for every member (lib/workspace-visibility.ts).
+  const scope = useReadScope()
+  const assignedToId = scope.assignedToId ?? undefined
 
   useEffect(() => {
     if (status !== "ready") return
@@ -499,6 +502,7 @@ export function useLeads(leadType: LeadTypeFilter = "all", workspaceOverride: st
         setLoading(false)
       },
       (err) => {
+        if (scope.handleDenied(err)) return
         console.error("[firestore] leads subscription failed:", err)
         setError(err)
         setLoading(false)
@@ -531,7 +535,9 @@ export function useLeadTypeCounts(refreshKey: unknown = null, workspaceOverride:
   const [counts, setCounts] = useState<LeadTypeCounts | null>(null)
   const [error, setError] = useState<Error | null>(null)
 
-  const assignedToId = role === "sales_rep" ? membership?.userId : undefined
+  // Workspace-wide reads for every member (lib/workspace-visibility.ts).
+  const scope = useReadScope()
+  const assignedToId = scope.assignedToId ?? undefined
   const base = useMemo<LeadsScope>(() => ({ workspaceId, assignedToId }), [workspaceId, assignedToId])
 
   useEffect(() => {
@@ -561,6 +567,7 @@ export function useLeadTypeCounts(refreshKey: unknown = null, workspaceOverride:
         }
       })
       .catch((err: Error) => {
+        if (scope.handleDenied(err)) return
         console.error("[firestore] lead counts failed:", err)
         if (!cancelled) setError(err)
       })

@@ -29,6 +29,7 @@
     "app/api/website/leads/route.ts",
     "lib/team.ts",
     "lib/firebase/verified-session.ts",
+    "lib/workspace-visibility.ts",
     "lib/chatbot/vinculo.ts",
     "lib/team-invitation.ts",
     "app/api/team/invitation/route.ts",

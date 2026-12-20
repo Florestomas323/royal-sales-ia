@@ -28,8 +28,8 @@ import { t } from "@/lib/i18n"
 export function CommandCenter() {
   const { workspaceId, isSuperAdmin } = useWorkspace()
   const [periodKey, setPeriodKey] = useState<PeriodKey>("30d")
-  // useLeads is scoped by workspace and role in Firestore: a sales_rep only
-  // ever receives their own leads, so every metric respects their isolation.
+  // useLeads is scoped to the member's workspace: every member, Telemarketing
+  // included, receives ALL its leads, so these are the workspace's real numbers.
   const { leads, loading, error } = useLeads("all")
 
   const period = useMemo(() => resolvePeriod(periodKey), [periodKey])

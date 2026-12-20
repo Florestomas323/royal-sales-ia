@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useReadScope } from "@/lib/firebase/read-scope"
+import { useEffect, useMemo, useState } from "react"
 import { ChevronLeft, Mail, Phone, ShoppingBag } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -26,11 +27,15 @@ const c = t.customers
  * and there is nothing here that needs columns.
  */
 export function CustomersLive() {
-  const { workspaceId, role, membership } = useWorkspace()
-  // A rep must narrow the query to their own book: Rules are not filters, so
-  // an unbounded listing would be denied outright rather than trimmed.
-  const onlyMine = role === "sales_rep" ? (membership?.userId ?? "") : null
+  const { workspaceId } = useWorkspace()
+  // Every member reads the whole book of the workspace (lib/workspace-visibility.ts).
+  const scope = useReadScope()
+  const onlyMine = scope.assignedToId
   const { customers, loading, error } = useCustomers(workspaceId, onlyMine)
+  // Published rules still the old ones → retry assigned-only (read-scope.ts).
+  useEffect(() => {
+    if (error) scope.handleDenied(error)
+  }, [error, scope])
   const [selected, setSelected] = useState<Customer | null>(null)
 
   if (selected) {
