@@ -213,7 +213,9 @@ en `MockWidget`, que les pone la insignia "Datos de demostración".
 | users | todo | CRUD en su ws | crear/editar en su ws | leer su ws | leer su ws |
 | clients | todo | CRUD | crear/editar | leer | leer |
 | campaigns | todo | CRUD | crear/editar | leer | leer |
-| leads | todo | CRUD | CRUD | **solo los asignados** | leer |
+| leads (+ actividades) | todo | CRUD | CRUD | **leer todo su ws**; editar solo los asignados | leer |
+| appointments | todo | CRUD | CRUD | **leer todo su ws**; gestionar solo las asignadas | leer |
+| customers / sales | todo | CRUD | CRUD | **leer todo su ws**; editar solo lo asignado | leer |
 
 `leads.create` exige `leadType ∈ {sales, recruiting}` y `campaigns.create` exige `objective ∈ {sales, recruiting}` (Fase 2). Son validaciones de forma: **no** participan en ninguna decisión de acceso.
 | cualquier otra | — | — | — | — | — (cerrada) |
@@ -224,7 +226,24 @@ Invariantes que las reglas garantizan aunque el cliente esté manipulado:
 - `workspaceId` es inmutable en updates.
 - Nadie puede asignarse `super_admin` ni reclamar una invitación ajena
   (correo verificado + coincidencia exacta de workspace y rol).
-- Un `sales_rep` no puede reasignar leads ni ver los de otros.
+- Un `sales_rep` no puede reasignar leads ni editar los de otros.
+
+### Visibilidad de workspace (2026-12-20, decisión de Tomas, toda la plataforma)
+
+Todo miembro activo de un workspace **lee** todos sus prospectos, citas,
+clientes finales y ventas, asignados o no: la asignación (`assignedToId`)
+nombra al responsable, ya no limita quién mira. Antes solo `sales_rep`
+(Telemarketing) estaba limitado a lo asignado; Distribuidor (`client_admin`),
+Asistente (`manager`) y `viewer` ya leían todo su workspace y no cambian. Las
+escrituras no cambian para ningún rol. El aislamiento entre workspaces sigue
+intacto (`inWorkspace` fija `myWorkspace() == workspaceId` y membresía activa).
+Fuente única en el cliente: `lib/workspace-visibility.ts`.
+
+`firestore.rules` **no** lo despliega Vercel: se publica en Firebase
+(Firestore → Rules o `firebase deploy --only firestore:rules`). Mientras no se
+publique, una lectura de todo el workspace de un `sales_rep` es rechazada y la
+app vuelve, para esa sesión, a la consulta por asignación
+(`lib/firebase/read-scope.ts`): nunca deja la pantalla en error.
 
 ---
 

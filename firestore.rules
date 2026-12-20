@@ -833,12 +833,10 @@ service cloud.firestore {
         return referencedLead().assignedToId == myUserId();
       }
 
-      // Admins/managers/viewers see the whole workspace; a rep only their own.
-      // (A rep's client query includes `assignedToId == myUserId`, so the list
-      // is permitted; an unfiltered query from a rep is denied.)
-      allow read: if isSuperAdmin()
-        || (inWorkspace(resource.data.workspaceId) && role() in ['client_admin', 'manager', 'viewer'])
-        || (isWsRep(resource.data.workspaceId) && resource.data.assignedToId == myUserId());
+      // WORKSPACE VISIBILITY (2026-12-20): every active member of the
+      // workspace reads all of its appointments. The assignee is who is
+      // responsible, not who may look. Writes below still follow assignment.
+      allow read: if isSuperAdmin() || isWsMember(resource.data.workspaceId);
 
       // Always born as 'scheduled', signed by its creator, pointing at a real
       // lead of that same workspace. A viewer can never create.
@@ -1132,11 +1130,9 @@ service cloud.firestore {
           && request.resource.data.createdBy is string;
       }
 
-      // A rep sees only their own book. Their query must include
-      // `assignedToId == myUserId`, or Firestore denies the whole listing.
-      allow read: if isSuperAdmin()
-        || (inWorkspace(resource.data.workspaceId) && role() in ['client_admin', 'manager', 'viewer'])
-        || (isWsRep(resource.data.workspaceId) && resource.data.assignedToId == myUserId());
+      // WORKSPACE VISIBILITY (2026-12-20): every active member reads the
+      // whole book of the workspace; editing still follows assignment.
+      allow read: if isSuperAdmin() || isWsMember(resource.data.workspaceId);
 
       allow create: if validCustomerShape()
         && request.resource.data.createdBy == myUserId()
@@ -1172,10 +1168,6 @@ service cloud.firestore {
     // immutable: only `notes` may change, so `amount` can never drift away from
     // the lead's `closedValue`.
     match /sales/{saleId} {
-
-      function saleCustomer() {
-        return get(/databases/$(database)/documents/customers/$(resource.data.customerId)).data;
-      }
 
       function customerAfter() {
         return getAfter(/databases/$(database)/documents/customers/$(request.resource.data.customerId)).data;
@@ -1266,13 +1258,9 @@ service cloud.firestore {
           && request.resource.data.createdBy is string;
       }
 
-      // The seller who currently attends the customer sees the whole history,
-      // including sales closed by whoever had them before.
-      allow read: if isSuperAdmin()
-        || (inWorkspace(resource.data.workspaceId) && role() in ['client_admin', 'manager', 'viewer'])
-        || (isWsRep(resource.data.workspaceId)
-            && saleCustomer().workspaceId == resource.data.workspaceId
-            && saleCustomer().assignedToId == myUserId());
+      // WORKSPACE VISIBILITY (2026-12-20): every active member reads all the
+      // sales of the workspace (the real figures of the Command Center).
+      allow read: if isSuperAdmin() || isWsMember(resource.data.workspaceId);
 
       allow create: if validSaleShape()
         && request.resource.data.createdBy == myUserId()
@@ -1299,12 +1287,12 @@ service cloud.firestore {
 
     // ------------------------------------------------------------------- leads
     match /leads/{leadId} {
-      // Admins/managers/viewers read the whole workspace; reps only their own.
-      // (The client query for reps includes `assignedToId == myUserId`, so the
-      // list is permitted; an unfiltered query from a rep is denied.)
-      allow read: if isSuperAdmin()
-        || (inWorkspace(resource.data.workspaceId) && role() in ['client_admin', 'manager', 'viewer'])
-        || (isWsRep(resource.data.workspaceId) && resource.data.assignedToId == myUserId());
+      // WORKSPACE VISIBILITY (2026-12-20): every active member of the
+      // workspace — Telemarketing included — reads ALL its leads, assigned or
+      // not. `assignedToId` names who is responsible; it no longer limits who
+      // may look. Writes keep their assignment checks below. Another
+      // workspace's leads stay unreadable (inWorkspace pins myWorkspace()).
+      allow read: if isSuperAdmin() || isWsMember(resource.data.workspaceId);
 
       /**
        * Closing data (`closedValue` / `closedAt`) may only appear through a
@@ -1800,9 +1788,7 @@ service cloud.firestore {
 
       /** Reads use the CURRENT lead: getAfter() is not allowed on reads. */
       function canSeeLead() {
-        return isSuperAdmin()
-          || (inWorkspace(leadBefore().workspaceId) && role() in ['client_admin', 'manager', 'viewer'])
-          || (isWsRep(leadBefore().workspaceId) && leadBefore().assignedToId == myUserId());
+        return isSuperAdmin() || isWsMember(leadBefore().workspaceId);
       }
 
       /** Writes use the RESULTING lead, so a lead born in this batch counts. */

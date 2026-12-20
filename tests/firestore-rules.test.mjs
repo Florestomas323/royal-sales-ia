@@ -294,7 +294,7 @@ test("nothing outside the declared collections is reachable", () => {
 
 test("leads are read and written only within the caller's workspace", () => {
   const leadsBlock = RULES.slice(RULES.indexOf("match /leads/{leadId}"))
-  assert.match(leadsBlock, /allow read: if isSuperAdmin\(\)\s*\|\| \(inWorkspace\(resource\.data\.workspaceId\)/)
+  assert.match(leadsBlock, /allow read: if isSuperAdmin\(\) \|\| isWsMember\(resource\.data\.workspaceId\)/)
   assert.match(leadsBlock, /isWsAdmin\(request\.resource\.data\.workspaceId\)/)
 })
 

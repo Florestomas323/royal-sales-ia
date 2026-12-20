@@ -43,8 +43,13 @@ const RULES = readFileSync(join(root, "firestore.rules"), "utf8")
  *                   so this check failed on main before QA 2026-12-11.
  *   573323d6…404b1b5  QA 2026-12-11 (D11): seat-ledger rule rewritten for the
  *                   expression budget. Leads rules unchanged.
+ *   d3ea8950…cca1f9  2026-12-20: workspace-wide READ for every member
+ *                   (Telemarketing included). PENDING publication in
+ *                   Firebase → Rules at the time of writing; until it is
+ *                   published the app falls back to assigned-only reads
+ *                   (lib/firebase/read-scope.ts) and this check fails.
  */
-const PUBLISHED_RULES_SHA256 = "573323d6682b0f99d3f2e9be38a127c564a2a1aa1962896da0c5aa716404b1b5"
+const PUBLISHED_RULES_SHA256 = "d3ea89502c30c73b6cf488f313878786371d1552d65d8dabd224f211b5cca1f9"
 
 /** `emulators:exec --project X` exports X; single-project mode requires using it. */
 const PROJECT_ID = process.env.GCLOUD_PROJECT || "demo-royal-sales-ia"

@@ -1,3 +1,4 @@
+import { assignedReadFilter, readsWholeWorkspace } from "@/lib/workspace-visibility"
 import type { Firestore } from "firebase-admin/firestore"
 import { getAdminDb } from "@/lib/firebase/admin"
 import { DEFAULT_MODEL } from "@/lib/content-lab/providers/openai"
@@ -40,8 +41,8 @@ export const ROYAL_AI_LOCALE = "es" as const
  * ¿Puede este miembro usar Royal AI sobre este prospecto? Mismo criterio que
  * `allow read` de `match /leads/{leadId}`:
  *   super_admin → cualquiera
- *   client_admin / manager / viewer → su propio workspace
- *   sales_rep → su workspace y SOLO si el prospecto le está asignado
+ *   client_admin / manager / sales_rep / viewer → su propio workspace
+ *   (desde 2026-12-20 Telemarketing lee todo su workspace: lib/workspace-visibility.ts)
  * Un "no" se responde igual que "no existe" (no se filtra la existencia).
  */
 export function canUseRoyalAiOnLead(
@@ -51,14 +52,12 @@ export function canUseRoyalAiOnLead(
   const role: UserRole = membership.role
   if (role === "super_admin") return true
   if (!lead.workspaceId || membership.workspaceId !== lead.workspaceId) return false
-  if (role === "client_admin" || role === "manager" || role === "viewer") return true
-  if (role === "sales_rep") return Boolean(membership.userId) && lead.assignedToId === membership.userId
-  return false
+  return readsWholeWorkspace(role)
 }
 
 /** Roles que ven el workspace completo (agregados de campaña incluidos). */
 function seesWholeWorkspace(role: UserRole): boolean {
-  return role === "super_admin" || role === "client_admin" || role === "manager" || role === "viewer"
+  return readsWholeWorkspace(role)
 }
 
 /** Mismos roles que /api/meta/insights (Media Buyer): solo analistas ven gasto. */
@@ -274,8 +273,8 @@ export function buildLeadContext(input: BuildContextInput) {
 
 /**
  * Instantánea ACOTADA de "a quién llamar", leída en servidor y con permisos:
- * los prospectos abiertos que el usuario puede leer (un sales_rep solo los
- * suyos) ordenados con la MISMA cola "Prioridad" de la app
+ * los prospectos abiertos del workspace (todo miembro lee el workspace completo)
+ * ordenados con la MISMA cola "Prioridad" de la app
  * (lib/lead-priority.ts, aprobada por el dueño). Sin teléfono ni correo:
  * nombre de pila + inicial, etapa, fuente, campaña, acción y fechas.
  */
@@ -376,10 +375,10 @@ export async function loadWorkspaceQueue(
   membership: Pick<Membership, "role" | "userId">,
   now: Date,
 ): Promise<WorkspaceQueueInput> {
-  const isRep = membership.role === "sales_rep"
   let leadQuery = db.collection("leads").where("workspaceId", "==", workspaceId)
-  // Mismo límite que las reglas: un rep solo lee sus prospectos asignados.
-  if (isRep) leadQuery = leadQuery.where("assignedToId", "==", membership.userId)
+  // Mismo criterio que las reglas: todo miembro lee el workspace completo.
+  const onlyAssigned = assignedReadFilter(membership.role, membership.userId)
+  if (onlyAssigned) leadQuery = leadQuery.where("assignedToId", "==", onlyAssigned)
   const [leadSnap, apptSnap] = await Promise.all([
     leadQuery.select(
       "workspaceId", "leadType", "stage", "phone", "createdAt", "receivedAt", "lastContactAt",
@@ -394,7 +393,7 @@ export async function loadWorkspaceQueue(
   const appts = apptSnap.docs
     .map((d) => ({ ...(d.data() as Appointment), id: d.id }))
     .filter((a) => a.workspaceId === workspaceId && visible.has(a.leadId))
-    .filter((a) => !isRep || a.assignedToId === membership.userId)
+    .filter((a) => !onlyAssigned || a.assignedToId === onlyAssigned)
 
   const nowMs = now.getTime()
   const ranked = sortByPriority(leads, appts, nowMs).filter((r) => r.priority.block !== 7)
@@ -422,7 +421,7 @@ export async function loadWorkspaceQueue(
     })),
     openTotal: ranked.length,
     truncated: leadSnap.size >= QUEUE_LEAD_LIMIT || apptSnap.size >= QUEUE_APPT_LIMIT,
-    scope: isRep ? "mis prospectos asignados" : "todo el workspace",
+    scope: onlyAssigned ? "mis prospectos asignados" : "todo el workspace",
     upcoming,
   }
 }
@@ -627,8 +626,11 @@ export async function loadAppointments(db: Firestore, lead: Lead, leadId: string
     .map((d) => ({ ...(d.data() as Appointment), id: d.id }))
     // Mismo tenant que el prospecto, siempre.
     .filter((a) => a.workspaceId === lead.workspaceId)
-    // Un sales_rep solo lee citas asignadas a él (firestore.rules).
-    .filter((a) => membership.role !== "sales_rep" || a.assignedToId === membership.userId)
+    // Todo miembro lee las citas del workspace (lib/workspace-visibility.ts).
+    .filter((a) => {
+      const only = assignedReadFilter(membership.role, membership.userId)
+      return only === null || a.assignedToId === only
+    })
 }
 
 export async function loadActivities(db: Firestore, leadId: string): Promise<Partial<Activity>[]> {
