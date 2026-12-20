@@ -21,7 +21,7 @@ const DOCS = {
   "users/u-apc": { workspaceId: "ws-apc", email: "apc@example.com", name: "APC", role: "sales_rep", status: "invited", authUid: null },
   "workspaces/ws-impact": { name: "Impact enterprises" },
 }
-const state = { member: null, sent: [] }
+const state = { member: null, sent: [], providerDown: false }
 const db = {
   collection: (c) => ({
     doc: (id) => ({ get: async () => ({ exists: `${c}/${id}` in DOCS, data: () => DOCS[`${c}/${id}`] }) }),
@@ -45,7 +45,12 @@ const fakes = {
   "@/lib/firebase/server-auth": {
     authenticateRequest: async () => (state.member ? { ok: true, user: { uid: "x", email: null, membership: state.member } } : { ok: false, status: 401, error: "missing_token" }),
   },
-  "@/lib/email/send": { sendEmail: async (mail) => { state.sent.push(mail); return { sent: true } } },
+  "@/lib/email/send": {
+    sendEmail: async (mail) => {
+      state.sent.push(mail)
+      return state.providerDown ? { sent: false, reason: "provider_error" } : { sent: true, id: "re_ficticio_1" }
+    },
+  },
 }
 const resolveOriginal = Module._resolveFilename
 Module._resolveFilename = function (request, ...rest) {
@@ -173,4 +178,40 @@ test("el login ya no ofrece crear cuenta con una invitación revocada", async ()
   }))
   assert.equal((await check("ficticia@example.com")).body.invited, true)
   assert.equal((await check("revocada@example.com")).body.invited, false)
+})
+
+/* ------------------- el correo de invitación sale de verdad ---------------- */
+
+test("invitar ENVÍA el correo y el aviso ya no afirma «Invitación enviada» a ciegas", () => {
+  const dialog = read("components/team/invite-member-dialog.tsx")
+  assert.match(dialog, /const userId = await createUser\(/)
+  assert.match(dialog, /await resendInvitation\(userId\)/)
+  assert.match(dialog, /sent \? t\.team\.invitedEmailSent\(email\) : t\.team\.invitedEmailNotSent\(email\)/)
+  const i18n = read("lib/i18n.ts")
+  assert.doesNotMatch(i18n, /'Invitación enviada'/)
+  assert.match(i18n, /invitedTitle: 'Invitación creada'/)
+})
+
+test("la respuesta trae el id del proveedor para rastrear la entrega", async () => {
+  state.providerDown = false
+  const res = await resend("u-invited", as("client_admin"))
+  assert.equal(res.body.sent, true)
+  assert.equal(res.body.providerId, "re_ficticio_1")
+})
+
+test("si el proveedor rechaza el correo, se informa sent:false (no se finge éxito)", async () => {
+  state.providerDown = true
+  const res = await resend("u-invited", as("client_admin"))
+  state.providerDown = false
+  assert.equal(res.status, 200)
+  assert.equal(res.body.sent, false)
+  assert.equal(res.body.reason, "provider_error")
+  assert.equal(res.body.providerId, undefined)
+})
+
+test("el correo indica el paso real del login: «Activar invitación» con ese correo", () => {
+  const m = inv.invitationEmail({ name: "Ficticia", email: "f@example.com", role: "sales_rep", workspaceName: "Impact enterprises", appUrl: "https://app.royalsalesia.com" })
+  assert.match(m.text, /https:\/\/app\.royalsalesia\.com\/login, pulsa «Activar invitación» y escribe este mismo correo: f@example\.com/)
+  assert.match(m.html, /href="https:\/\/app\.royalsalesia\.com\/login"/)
+  assert.match(read("lib/i18n.ts"), /activate: 'Activar invitación'/)
 })

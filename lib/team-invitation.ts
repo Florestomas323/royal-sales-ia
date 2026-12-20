@@ -66,14 +66,14 @@ export function invitationEmail(input: {
     "",
     `Te invitaron al equipo de ${input.workspaceName} en Royal Sales IA como ${role}.`,
     "",
-    `Para entrar, abre ${loginUrl} y crea tu cuenta con este mismo correo: ${input.email}`,
-    "(o entra con Google usando ese correo).",
+    `Para entrar, abre ${loginUrl}, pulsa «Activar invitación» y escribe este mismo correo: ${input.email}`,
+    "Después crea tu contraseña (o entra con Google usando ese correo).",
     "",
     "Si no esperabas esta invitación, ignora este mensaje.",
   ].join("\n")
   const html = `<p>${esc(greeting)}</p>
 <p>Te invitaron al equipo de <strong>${esc(input.workspaceName)}</strong> en Royal Sales IA como <strong>${esc(role)}</strong>.</p>
-<p>Para entrar, abre <a href="${esc(loginUrl)}">${esc(loginUrl)}</a> y crea tu cuenta con este mismo correo: <strong>${esc(input.email)}</strong> (o entra con Google usando ese correo).</p>
+<p>Para entrar, abre <a href="${esc(loginUrl)}">${esc(loginUrl)}</a>, pulsa <strong>«Activar invitación»</strong> y escribe este mismo correo: <strong>${esc(input.email)}</strong>. Después crea tu contraseña (o entra con Google usando ese correo).</p>
 <p style="color:#666">Si no esperabas esta invitación, ignora este mensaje.</p>`
   return { subject, text, html }
 }

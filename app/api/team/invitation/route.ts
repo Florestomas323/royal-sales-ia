@@ -9,7 +9,7 @@ export const runtime = "nodejs"
 /**
  * POST /api/team/invitation  { userId }  →  { ok, sent, reason? }
  *
- * Re-sends the invitation email of a PENDING member (`users/{userId}` with
+ * Sends (on invite) or re-sends the invitation email of a PENDING member (`users/{userId}` with
  * status "invited" and no authUid). The browser cannot send email — the
  * provider key is a server secret — so the Team screen calls this.
  *
@@ -57,9 +57,22 @@ export async function POST(request: Request) {
       appUrl: process.env.APP_URL || new URL(request.url).origin,
     })
     const result = await sendEmail({ to: [profile.email], ...mail })
-    // Never the address in logs: the workspace and outcome are enough.
-    console.log("[team/invitation] resend", JSON.stringify({ workspaceId: profile.workspaceId, sent: result.sent, reason: result.reason ?? null }))
-    return NextResponse.json({ ok: true, sent: result.sent, ...(result.reason ? { reason: result.reason } : {}) })
+    // Never the address in logs. The provider's message id is what lets a
+    // send be traced in Resend (accepted ≠ delivered: delivery, bounces and
+    // spam placement are only visible there).
+    console.log("[team/invitation] send", JSON.stringify({
+      workspaceId: profile.workspaceId,
+      userId,
+      sent: result.sent,
+      reason: result.reason ?? null,
+      providerId: result.id ?? null,
+    }))
+    return NextResponse.json({
+      ok: true,
+      sent: result.sent,
+      ...(result.reason ? { reason: result.reason } : {}),
+      ...(result.id ? { providerId: result.id } : {}),
+    })
   } catch (err) {
     if (isAdminNotConfigured(err)) return NextResponse.json({ error: "server_not_configured" }, { status: 503 })
     console.error("[team/invitation]", err)

@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { SeatLimitError, createUser, useUsers } from "@/lib/firebase/collections"
+import { resendInvitation } from "@/lib/firebase/team-invitations"
 import { useCan, useWorkspace } from "@/lib/firebase/workspace-context"
 import { describeError } from "@/lib/firebase/errors"
 import { ROLE_LABELS } from "@/lib/constants"
@@ -65,9 +66,18 @@ export function InviteMemberDialog() {
 
     setSubmitting(true)
     try {
-      await createUser({ workspaceId, name, email, role })
-      toast.success(t.team.invitedTitle, {
-        description: t.team.invitedDescription(name, ROLE_LABELS[role]),
+      const userId = await createUser({ workspaceId, name, email, role })
+      // The invitation is the profile; the email is a separate server step.
+      // Until now nothing sent it, yet the toast said «Invitación enviada».
+      // The toast now reports what the provider actually answered.
+      const mail = await resendInvitation(userId).catch(() => ({ ok: false as const, error: "network" }))
+      const sent = mail.ok && mail.sent
+      const notice = sent ? toast.success : toast.warning
+      notice(t.team.invitedTitle, {
+        description: `${t.team.invitedDescription(name, ROLE_LABELS[role])} ${
+          sent ? t.team.invitedEmailSent(email) : t.team.invitedEmailNotSent(email)
+        }`,
+        duration: sent ? 6000 : 15000,
       })
       setOpen(false)
       setRole("sales_rep")
