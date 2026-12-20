@@ -1030,7 +1030,10 @@ export const t = {
     emailPlaceholder: 'nombre@royalagency.com',
     roleLabel: 'Rol',
     send: 'Enviar invitación',
-    invitedTitle: 'Invitación enviada',
+    invitedTitle: 'Invitación creada',
+    invitedEmailSent: (email: string) => `El proveedor de correo aceptó la invitación para ${email}. Si no la ve en unos minutos, que revise spam o usa «Reenviar invitación».`,
+    invitedEmailNotSent: (email: string) =>
+      `La invitación quedó creada, pero el correo NO salió. Pide a la persona que entre en app.royalsalesia.com/login, pulse «Activar invitación» y escriba ${email}, o usa «Reenviar invitación» más tarde.`,
     invitedDescription: (name: string, role: string) =>
       `${name} se agregó al equipo como ${role}.`,
     inviteError: 'No se pudo invitar al miembro. Inténtalo de nuevo.',
@@ -1070,9 +1073,9 @@ export const t = {
       confirmRevokeBody: (email: string, role: string) =>
         `La invitación a ${email} deja de ser válida: esa persona no podrá entrar a Royal Sales IA ni aparecerá en las listas de asignación, y se libera su cupo de ${role}. Podrás reactivarla después si queda un cupo libre.`,
       revoked: (name: string) => `Se revocó la invitación de ${name} y se liberó su cupo.`,
-      resent: (email: string) => `Se reenvió la invitación a ${email}.`,
+      resent: (email: string) => `El proveedor de correo aceptó la invitación para ${email}. Si no la ve en unos minutos, que revise spam.`,
       resendNotSent: (email: string) =>
-        `No se pudo enviar el correo. Pide a la persona que entre en app.royalsalesia.com/login y cree su cuenta con ${email}.`,
+        `El correo NO salió. Pide a la persona que entre en app.royalsalesia.com/login, pulse «Activar invitación» y escriba ${email}.`,
       resendError: 'No se pudo reenviar la invitación',
       noWorkspace: 'Selecciona un workspace concreto para gestionar su equipo.',
     },
