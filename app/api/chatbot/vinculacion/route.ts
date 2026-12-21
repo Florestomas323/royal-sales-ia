@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { authenticateRequest } from "@/lib/firebase/server-auth"
-import { servicioDelWorkspace, workspaceConsultado } from "@/lib/chatbot/servicio-bot"
+import { workspaceConsultado } from "@/lib/chatbot/servicio-bot"
+import { llamarBot } from "@/lib/chatbot/llamar-bot"
 
 /**
  * GET /api/chatbot/vinculacion
@@ -36,25 +37,13 @@ export async function GET(request: Request) {
   if (!consulta.ok) return fail(consulta.status, consulta.error)
   const workspaceId = consulta.workspaceId
 
-  const servicio = servicioDelWorkspace(workspaceId)
-  if (!servicio) return fail(503, "chatbot_no_configurado")
-
-  let res: Response
-  try {
-    res = await fetch(`${servicio.url}/api/servicio/vinculacion`, {
-      headers: { "X-Integration-Key": servicio.clave },
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    })
-  } catch {
-    return fail(502, "bot_no_responde")
-  }
-  const datos = (await res.json().catch(() => null)) as Record<string, unknown> | null
-  if (!datos) return fail(502, "bot_respuesta_invalida")
-  if (res.ok) {
+  const r = await llamarBot(workspaceId, "vinculacion")
+  if (!r.ok) return fail(r.status, r.error)
+  const datos = r.datos
+  if (r.status >= 200 && r.status < 300) {
     console.info(
-      `[chatbot-vinculacion] workspace=${workspaceId} uid=${auth.user.uid} conectado=${Boolean(datos.conectado)} qr=${datos.qr ? "si" : "no"} compartido=${servicio.compartidoCon || "no"}`,
+      `[chatbot-vinculacion] workspace=${workspaceId} uid=${auth.user.uid} conectado=${Boolean(datos.conectado)} qr=${datos.qr ? "si" : "no"} compartido=${r.servicio.compartidoCon || "no"}`,
     )
   }
-  return NextResponse.json(datos, { status: res.status, headers: SIN_CACHE })
+  return NextResponse.json(datos, { status: r.status, headers: SIN_CACHE })
 }
