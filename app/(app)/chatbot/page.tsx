@@ -24,6 +24,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { VincularWhatsApp } from "@/components/chatbot/vincular-whatsapp"
+import { HoraCita } from "@/components/appointments/hora-cita"
 
 interface Estado {
   workspace: { id: string; nombre: string }
@@ -339,7 +340,7 @@ export default function ChatbotPage() { const { workspaceId: workspaceActivo, ro
               <li key={c.id} className="flex flex-wrap items-center justify-between gap-2 p-4">
                 <p className="font-medium">{c.nombre || "Cita"}</p>
                 <p className="text-sm text-muted-foreground">
-                  {c.inicio ? new Date(c.inicio).toLocaleString("es-US") : ""}
+                  {c.inicio ? <HoraCita iso={c.inicio} workspaceId={workspaceId} /> : ""}
                 </p>
               </li>
             ))}

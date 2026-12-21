@@ -9,6 +9,7 @@ import { setAppointmentStatus } from "@/lib/firebase/appointments"
 import { useWorkspace } from "@/lib/firebase/workspace-context"
 import { describeError } from "@/lib/firebase/errors"
 import { AddToCalendar } from "@/components/appointments/add-to-calendar"
+import { HoraCita } from "@/components/appointments/hora-cita"
 import { formatLocation, isPast } from "@/lib/appointments"
 import { t } from "@/lib/i18n"
 import { cn } from "@/lib/utils"
@@ -21,15 +22,6 @@ const STATUS_TONE: Record<AppointmentStatus, string> = {
   completed: "bg-success/15 text-success",
   no_show: "bg-warning/15 text-warning",
   cancelled: "bg-muted text-muted-foreground",
-}
-
-function formatWhen(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "—"
-  return d.toLocaleString("es-MX", {
-    weekday: "short", day: "numeric", month: "short",
-    hour: "numeric", minute: "2-digit",
-  })
 }
 
 /**
@@ -87,7 +79,7 @@ export function AppointmentCard({
           <p className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             <span className="flex items-center gap-1">
               <CalendarClock className="size-3.5 shrink-0" />
-              {formatWhen(appointment.scheduledAt)}
+              <HoraCita iso={appointment.scheduledAt} workspaceId={appointment.workspaceId} />
             </span>
             <span className="flex items-center gap-1">
               <Clock className="size-3.5 shrink-0" />

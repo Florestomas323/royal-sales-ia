@@ -1,5 +1,7 @@
 "use client"
 
+import { useWorkspaceTimezone } from "@/lib/firebase/use-workspace-timezone"
+import { ciudadDeZona } from "@/lib/workspace-time"
 import { useEffect, useState } from "react"
 import { CheckCircle2, Loader2 } from "lucide-react"
 import { toast } from "sonner"
@@ -67,6 +69,9 @@ export function ScheduleDialog({
   const { membership, role, isSuperAdmin } = useWorkspace()
   // Owners come from the TARGET's workspace, not the sidebar's.
   const { users } = useUsersForWorkspace(target.workspaceId)
+  // The hour is typed and shown in the TARGET workspace's configured zone, the
+  // same one the calendar uses (none configured → the device's, as before).
+  const zona = useWorkspaceTimezone(target.workspaceId)
   const leadType = target.leadType
   const types = typesFor(leadType)
   const isEdit = Boolean(appointment)
@@ -86,7 +91,7 @@ export function ScheduleDialog({
   useEffect(() => {
     if (!open) return
     setErrors({})
-    setWhen(toLocalInput(appointment?.scheduledAt ?? defaultScheduledAt()))
+    setWhen(toLocalInput(appointment?.scheduledAt ?? defaultScheduledAt(), zona))
     setDuration(appointment?.durationMinutes ?? 60)
     setType(appointment?.type ?? types[0])
     // Prefill the owner from the appointment, else from the lead. Never guess.
@@ -96,7 +101,7 @@ export function ScheduleDialog({
     // edited here without ever touching the lead's own address.
     setLocation(appointment?.location ?? EMPTY_LOCATION)
     setSaved(null)
-  }, [open, appointment, target.assignedToId, types])
+  }, [open, appointment, target.assignedToId, types, zona])
 
   const owners = eligibleAssignees(users, target.workspaceId)
   // A rep may not reassign; admins and managers may.
@@ -104,7 +109,7 @@ export function ScheduleDialog({
 
   async function handleSave() {
     if (saving) return
-    const scheduledAt = fromLocalInput(when)
+    const scheduledAt = fromLocalInput(when, zona)
     const problems = validateDraft({ scheduledAt, leadType, type, durationMinutes: duration, location })
     if (hasErrors(problems)) {
       setErrors({
@@ -223,7 +228,10 @@ export function ScheduleDialog({
 
         <div className="flex flex-col gap-4">
           <Field data-invalid={!!errors.scheduledAt || undefined}>
-            <FieldLabel htmlFor="appt-when">{d.when}</FieldLabel>
+            <FieldLabel htmlFor="appt-when">
+              {d.when}
+              {zona ? <span className="font-normal text-muted-foreground"> · hora de {ciudadDeZona(zona)}</span> : null}
+            </FieldLabel>
             <Input
               id="appt-when"
               type="datetime-local"
