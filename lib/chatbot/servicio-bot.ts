@@ -162,3 +162,56 @@ export function leerCuerpoAccion(body: unknown): CuerpoAccion {
   if (!id || id.length > 128) return { ok: false, error: "id_invalido" }
   return { ok: true, accion, id }
 }
+
+/* -------------------------------------------------------------------------- */
+/*  Clave de un workspace atendido por un bot COMPARTIDO                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Todas las claves de servicio que Royal tiene para un workspace, la
+ * configurada primero (ROYAL_CITA_SERVICIOS) y luego la de Fase 1
+ * (ROYAL_CITA_CLAVES), sin repetidas ni vacías. Solo servidor.
+ */
+export function clavesDelWorkspace(
+  workspaceId: string,
+  env: Record<string, string | undefined> = process.env,
+): string[] {
+  const out: string[] = []
+  const add = (v: unknown) => {
+    const c = texto(v)
+    if (c && !out.includes(c)) out.push(c)
+  }
+  try {
+    const mapa = JSON.parse(env.ROYAL_CITA_SERVICIOS || "{}") as Record<string, Record<string, unknown> | undefined>
+    add(mapa[workspaceId]?.clave)
+  } catch { /* JSON inválido: sin clave de aquí */ }
+  try {
+    const claves = JSON.parse(env.ROYAL_CITA_CLAVES || "{}") as Record<string, unknown>
+    add(claves[workspaceId])
+  } catch { /* idem */ }
+  return out
+}
+
+/**
+ * Un bot compartido identifica a cada workspace por su clave; si su ajuste no
+ * define `servicioClaveVariable`, usa la MISMA clave de integración CRM con la
+ * que crea los prospectos de ese workspace en Royal. Royal solo guarda el
+ * HASH de esa clave (websiteIntegrations/{workspaceId}.keyHash), así que puede
+ * comprobar —sin conocerla en claro ni mostrarla— cuál de sus claves es la
+ * vigente. Cuando el bot rechaza la clave configurada:
+ *  - si otra clave de Royal para ese workspace coincide con el hash vigente,
+ *    se usa esa (`clave`);
+ *  - si ninguna coincide, `clave` es null y `configuradaCoincide` dice si la
+ *    configurada era ya la vigente (entonces el problema está en el bot).
+ */
+export function claveVigenteTrasRechazo(
+  candidatas: string[],
+  usada: string,
+  keyHash: string | null | undefined,
+  hash: (k: string) => string,
+): { clave: string | null; configuradaCoincide: boolean | null } {
+  if (!keyHash) return { clave: null, configuradaCoincide: null }
+  const configuradaCoincide = hash(usada) === keyHash
+  const otra = candidatas.find((c) => c !== usada && hash(c) === keyHash) ?? null
+  return { clave: otra, configuradaCoincide }
+}

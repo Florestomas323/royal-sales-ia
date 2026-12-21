@@ -377,6 +377,16 @@ de relleno.
     número del dueño.
   - Si la variable falta o está mal formada, o si el anfitrión no tiene servicio, se usa
     el servicio propio. Nunca se usa la clave del anfitrión.
+  - **Clave desfasada (2026-12-21):** sin `servicioClaveVariable`, el bot compartido
+    identifica al workspace con su clave de integración CRM, la misma con la que crea sus
+    prospectos en Royal. Si esa clave se actualiza en el bot, la copia de
+    `ROYAL_CITA_SERVICIOS` queda vieja y el bot responde `clave_invalida`. Todas las
+    llamadas al bot pasan por `llamarBot` (`lib/chatbot/llamar-bot.ts`). Ante ese rechazo,
+    compara cada clave que Royal tiene para el workspace con el **hash** de su integración
+    vigente (`websiteIntegrations/{ws}.keyHash`) y reintenta una vez con la que coincide.
+    Si ninguna coincide, responde `clave_servicio_desactualizada` (la de Royal es vieja) o
+    `bot_sin_clave_del_workspace` (la de Royal es la vigente y el bot no la tiene). Nunca
+    registra valores de clave, y nunca prueba la clave del anfitrión ni la de otro workspace.
 - **Escritura (bot → Royal):** `/api/website/leads` y `/api/website/leads/status`
   exigen que `X-Expected-Workspace`, si viene, coincida con el workspace de la clave
   (409 `workspace_mismatch`).

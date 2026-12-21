@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { authenticateRequest } from "@/lib/firebase/server-auth"
-import { leerCuerpoAccion, puedeAccionChat, servicioDelWorkspace, workspaceConsultado } from "@/lib/chatbot/servicio-bot"
+import { leerCuerpoAccion, puedeAccionChat, workspaceConsultado } from "@/lib/chatbot/servicio-bot"
+import { llamarBot } from "@/lib/chatbot/llamar-bot"
 
 /**
  * GET /api/chatbot?recurso=estado|chats|citas|chat&id=<chatId>
@@ -46,27 +47,11 @@ export async function GET(request: Request) {
   const id = url.searchParams.get("id") || ""
   if (recurso === "chat" && (!id || id.length > 128)) return fail(400, "id_invalido")
 
-  const servicio = servicioDelWorkspace(workspaceId)
-  if (!servicio) return fail(503, "chatbot_no_configurado")
-
-  const destino = new URL(`${servicio.url}/api/servicio/${recurso}`)
-  if (recurso === "chat") destino.searchParams.set("id", id)
-
-  let res: Response
-  try {
-    res = await fetch(destino, {
-      headers: { "X-Integration-Key": servicio.clave },
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    })
-  } catch {
-    return fail(502, "bot_no_responde")
-  }
   // 404 del bot (chat de otro workspace o inexistente) se pasa tal cual:
   // no se confirma existencia de chats ajenos.
-  const datos = await res.json().catch(() => null)
-  if (!datos) return fail(502, "bot_respuesta_invalida")
-  return NextResponse.json(datos, { status: res.status })
+  const r = await llamarBot(workspaceId, recurso, recurso === "chat" ? { query: { id } } : {})
+  if (!r.ok) return fail(r.status, r.error)
+  return NextResponse.json(r.datos, { status: r.status })
 }
 
 /**
@@ -91,27 +76,19 @@ export async function POST(request: Request) {
   if (!consulta.ok) return fail(consulta.status, consulta.error)
   const workspaceId = consulta.workspaceId
 
-  const servicio = servicioDelWorkspace(workspaceId)
-  if (!servicio) return fail(503, "chatbot_no_configurado")
-
-  let res: Response
-  try {
-    res = await fetch(`${servicio.url}/api/servicio/accion`, {
-      method: "POST",
-      headers: { "X-Integration-Key": servicio.clave, "Content-Type": "application/json" },
-      body: JSON.stringify({ accion: cuerpo.accion, id: cuerpo.id, actor: auth.user.uid }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(10000),
-    })
-  } catch {
-    return fail(502, "bot_no_responde")
+  const r = await llamarBot(workspaceId, "accion", {
+    method: "POST",
+    body: { accion: cuerpo.accion, id: cuerpo.id, actor: auth.user.uid },
+  })
+  if (!r.ok) {
+    console.info(`[chatbot-accion] workspace=${workspaceId} uid=${auth.user.uid} accion=${cuerpo.accion} status=${r.status} error=${r.error}`)
+    return fail(r.status, r.error)
   }
-  const datos = (await res.json().catch(() => null)) as Record<string, unknown> | null
+  const datos = r.datos
   // Un bot sin esta ruta (versión anterior) responde 405 "solo_lectura" o 404 "no_existe".
-  if (!datos) return fail(502, "bot_respuesta_invalida")
   console.info(
-    `[chatbot-accion] workspace=${workspaceId} uid=${auth.user.uid} accion=${cuerpo.accion} status=${res.status} error=${typeof datos.error === "string" ? datos.error : "-"} compartido=${servicio.compartidoCon || "no"}`,
+    `[chatbot-accion] workspace=${workspaceId} uid=${auth.user.uid} accion=${cuerpo.accion} status=${r.status} error=${typeof datos.error === "string" ? datos.error : "-"} compartido=${r.servicio.compartidoCon || "no"}`,
   )
-  if (res.status === 405 || datos.error === "no_existe") return fail(501, "bot_sin_acciones")
-  return NextResponse.json(datos, { status: res.status })
+  if (r.status === 405 || datos.error === "no_existe") return fail(501, "bot_sin_acciones")
+  return NextResponse.json(datos, { status: r.status })
 }
