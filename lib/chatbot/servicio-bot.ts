@@ -140,6 +140,20 @@ export function esRetomable(estado: string): boolean {
  *  - eliminar: borra la conversación del bot, así que solo el dueño del
  *    workspace (client_admin) o el super_admin.
  */
+/**
+ * Quién puede LEER el módulo Chatbot (estado, chats, citas y una conversación)
+ * de su propio workspace. Orden de Tomas 2026-12-21: Telemarketing (sales_rep)
+ * también lee, igual que ya lee todos los prospectos del workspace (PR #34).
+ * Solo lectura: las acciones siguen en ROLES_ACCION y la vinculación del
+ * número sigue siendo solo del dueño. El workspace siempre sale de la sesión
+ * (workspaceConsultado), así que el aislamiento entre workspaces no cambia.
+ */
+const ROLES_LECTURA_CHATBOT: ReadonlySet<string> = new Set(["super_admin", "client_admin", "manager", "sales_rep"])
+
+export function puedeVerChatbot(rol: string | null | undefined): boolean {
+  return Boolean(rol) && ROLES_LECTURA_CHATBOT.has(rol as string)
+}
+
 const ROLES_ACCION: Record<AccionChat, ReadonlySet<string>> = {
   retomar: new Set(["super_admin", "client_admin", "manager"]),
   eliminar: new Set(["super_admin", "client_admin"]),

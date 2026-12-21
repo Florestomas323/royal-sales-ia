@@ -387,6 +387,11 @@ de relleno.
     Si ninguna coincide, responde `clave_servicio_desactualizada` (la de Royal es vieja) o
     `bot_sin_clave_del_workspace` (la de Royal es la vigente y el bot no la tiene). Nunca
     registra valores de clave, y nunca prueba la clave del anfitrión ni la de otro workspace.
+  - **Quién ve el Chatbot (2026-12-21):** leen la vista (estado, chats, citas, conversación)
+    super_admin, client_admin, manager y Telemarketing (`sales_rep`), siempre de su propio
+    workspace (`puedeVerChatbot` en `lib/chatbot/servicio-bot.ts`). Retomar y eliminar siguen
+    en `puedeAccionChat`, que excluye a Telemarketing. Vincular el número sigue siendo solo
+    del dueño. `viewer` no lee el Chatbot.
   - **Clave aprendida (2026-12-21):** `ROYAL_CITA_SERVICIOS` es un secreto de solo escritura
     y no se puede editar solo una entrada sin arriesgar las demás. Por eso, cuando
     `/api/website/leads` recibe una petición autenticada para un workspace invitado de

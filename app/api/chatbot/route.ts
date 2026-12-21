@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { authenticateRequest } from "@/lib/firebase/server-auth"
-import { leerCuerpoAccion, puedeAccionChat, workspaceConsultado } from "@/lib/chatbot/servicio-bot"
+import { leerCuerpoAccion, puedeAccionChat, puedeVerChatbot, workspaceConsultado } from "@/lib/chatbot/servicio-bot"
 import { llamarBot } from "@/lib/chatbot/llamar-bot"
 
 /**
@@ -18,15 +18,15 @@ import { llamarBot } from "@/lib/chatbot/llamar-bot"
  * (cada workspace con número propio tiene su servicio bot; ver
  * lib/chatbot/servicio-bot.ts, incluye compatibilidad Fase 1).
  *
- * Roles Fase 1: super_admin, client_admin y manager. Los chats traen datos
- * personales de prospectos; sales_rep/viewer quedan fuera hasta definir
- * asignación por vendedor.
+ * Lectura (GET): super_admin, client_admin, manager y Telemarketing
+ * (sales_rep), siempre de su propio workspace; ver puedeVerChatbot(). viewer
+ * queda fuera. Acciones (POST): puedeAccionChat(), sin cambios: Telemarketing
+ * no retoma ni elimina.
  */
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
 
 const RECURSOS = new Set(["estado", "chats", "citas", "chat"])
-const ROLES = new Set(["super_admin", "client_admin", "manager"])
 
 function fail(status: number, error: string) {
   return NextResponse.json({ ok: false, error }, { status })
@@ -36,7 +36,7 @@ export async function GET(request: Request) {
   const auth = await authenticateRequest(request)
   if (!auth.ok) return fail(auth.status, auth.error)
   const { membership } = auth.user
-  if (!ROLES.has(membership.role)) return fail(403, "sin_permiso")
+  if (!puedeVerChatbot(membership.role)) return fail(403, "sin_permiso")
   const consulta = workspaceConsultado(membership, new URL(request.url).searchParams.get("workspaceId"))
   if (!consulta.ok) return fail(consulta.status, consulta.error)
   const workspaceId = consulta.workspaceId
