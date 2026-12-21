@@ -18,6 +18,7 @@ import { useLeads } from "@/lib/firebase/leads"
 import { isActiveLead } from "@/lib/leads"
 import { useUsersForWorkspace, useUsers } from "@/lib/firebase/collections"
 import { useWorkspace } from "@/lib/firebase/workspace-context"
+import { useWorkspaceTimezone } from "@/lib/firebase/use-workspace-timezone"
 import { APPOINTMENT_TYPES, canManageAppointment, canSchedule, matchesDateFilter, type DateFilter } from "@/lib/appointments"
 import { t } from "@/lib/i18n"
 import type { Appointment, AppointmentType } from "@/types"
@@ -34,6 +35,9 @@ const ANY = "__any__"
 export function CalendarView() {
   const router = useRouter()
   const { workspaceId, isSuperAdmin, role, membership } = useWorkspace()
+  // "Hoy" y "esta semana" son días de la zona del workspace activo (sin zona o
+  // con «todos los workspaces»: la del dispositivo, como antes).
+  const zona = useWorkspaceTimezone(workspaceId)
   const { appointments, loading, error } = useAppointments()
   const { leads, loading: leadsLoading } = useLeads("all")
   const scoped = useUsersForWorkspace(workspaceId)
@@ -86,11 +90,11 @@ export function CalendarView() {
     () =>
       allowed.filter(
         (a) =>
-          matchesDateFilter(a, dateFilter) &&
+          matchesDateFilter(a, dateFilter, undefined, zona) &&
           (ownerFilter === ANY || (a.assignedToId || "") === (ownerFilter === "" ? "" : ownerFilter)) &&
           (typeFilter === ANY || a.type === typeFilter),
       ),
-    [allowed, dateFilter, ownerFilter, typeFilter],
+    [allowed, dateFilter, ownerFilter, typeFilter, zona],
   )
 
   /**

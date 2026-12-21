@@ -359,6 +359,24 @@ de relleno.
   liberar: si el proveedor falla no se cobra. 429 sin llamar a OpenAI. Pregunta
   ≤800 caracteres e historial ≤6 turnos; la conversación no se persiste.
 
+## 5e-bis. Horas de citas en la zona del workspace (dic 2026)
+
+Las citas se guardan como instantes ISO en UTC y no cambian. Se **muestran** y se **escriben** en
+la zona configurada del workspace (`workspaces/{id}.timezone`, Configuración › Workspace), no en
+la del dispositivo de quien mira.
+
+- `lib/workspace-time.ts` reúne las funciones puras: formatear, input `datetime-local` ↔ ISO y
+  el inicio del día en una zona.
+- `useWorkspaceTimezone(workspaceId)` lee la zona de los workspaces ya cargados, sin consultas
+  nuevas.
+- `<HoraCita>` muestra la hora del workspace como principal, la zona al lado («hora de New
+  York») y, si quien mira está en otra zona, la equivalencia («5:00 p. m. en tu zona»).
+
+Se usa en el Calendario, en las citas del Historial de la ficha, en las citas del Chatbot, en el
+formulario Agendar/Reagendar y en los filtros Hoy/Semana. Cada cita usa la zona de SU workspace,
+así que también sirve con «todos los workspaces». Sin zona configurada se ve como antes, en la
+zona del dispositivo y sin etiqueta.
+
 ## 5f. Chatbot (Royal Cita IA) — servicio bot por workspace (dic 2026)
 
 - **Lectura, solo servidor:** `/api/chatbot` y `/api/chatbot/vinculacion` hacen de proxy

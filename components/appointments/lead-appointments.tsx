@@ -2,17 +2,13 @@
 
 import { CalendarClock } from "lucide-react"
 import { AddToCalendar } from "@/components/appointments/add-to-calendar"
+import { HoraCita } from "@/components/appointments/hora-cita"
+import { FORMATO_CITA_CORTO } from "@/lib/workspace-time"
 import { useLeadAppointments } from "@/lib/firebase/appointments"
 import { t } from "@/lib/i18n"
 import type { Appointment } from "@/types"
 
 const c = t.modules.calendar
-
-function formatWhen(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return "—"
-  return d.toLocaleString("es-MX", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
-}
 
 /**
  * Compact list of this lead's meetings, inside the detail sheet.
@@ -34,7 +30,7 @@ export function LeadAppointments({ leadId, workspaceId }: { leadId: string; work
             <li key={a.id} className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 rounded-lg bg-muted/60 px-3 py-2 text-xs">
               <span className="flex min-w-0 flex-1 items-center gap-1.5">
                 <CalendarClock className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{formatWhen(a.scheduledAt)} · {c.types[a.type]}</span>
+                <span className="min-w-0 break-words"><HoraCita iso={a.scheduledAt} workspaceId={workspaceId} formato={FORMATO_CITA_CORTO} /> · {c.types[a.type]}</span>
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 <span className="text-muted-foreground">{c.status[a.status]}</span>

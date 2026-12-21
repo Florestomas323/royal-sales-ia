@@ -1,4 +1,5 @@
 import { PIPELINES } from "@/lib/constants"
+import { aInputEnZona, deInputEnZona, inicioDelDia } from "@/lib/workspace-time"
 import type {
   Appointment, AppointmentLocation, AppointmentStatus, AppointmentType, LeadType, UserRole,
 } from "@/types"
@@ -66,18 +67,18 @@ export function canSchedule(actor: CalendarActor): boolean {
   )
 }
 
-/** Local <input type="datetime-local"> value → ISO, and back. */
-export function toLocalInput(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ""
-  const pad = (n: number) => String(n).padStart(2, "0")
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+/**
+ * <input type="datetime-local"> value → ISO, and back, read in `zone`: the
+ * workspace's configured timezone, so the form shows the same hour as the
+ * calendar. `null` (no zone configured) keeps the device's zone, as before.
+ */
+export function toLocalInput(iso: string, zone: string | null = null): string {
+  return aInputEnZona(iso, zone)
 }
 
-export function fromLocalInput(value: string): string | null {
+export function fromLocalInput(value: string, zone: string | null = null): string | null {
   if (!value) return null
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? null : d.toISOString()
+  return deInputEnZona(value, zone)
 }
 
 /** Default: next full hour, so the form never opens on a past minute. */
@@ -197,26 +198,21 @@ export function sortForAgenda(appointments: Appointment[], now = new Date()): Ap
 
 export type DateFilter = "upcoming" | "today" | "week" | "past" | "all"
 
+/** "Today" and "this week" are the days of `zone` (the workspace's), or the device's when null. */
 export function matchesDateFilter(
   appointment: Pick<Appointment, "scheduledAt">,
   filter: DateFilter,
   now = new Date(),
+  zone: string | null = null,
 ): boolean {
   const at = Date.parse(appointment.scheduledAt)
   if (!Number.isFinite(at)) return filter === "all"
-  const start = new Date(now)
-  start.setHours(0, 0, 0, 0)
+  const start = inicioDelDia(now, zone)
   switch (filter) {
-    case "today": {
-      const end = new Date(start)
-      end.setDate(end.getDate() + 1)
-      return at >= start.getTime() && at < end.getTime()
-    }
-    case "week": {
-      const end = new Date(start)
-      end.setDate(end.getDate() + 7)
-      return at >= start.getTime() && at < end.getTime()
-    }
+    case "today":
+      return at >= start && at < inicioDelDia(now, zone, 1)
+    case "week":
+      return at >= start && at < inicioDelDia(now, zone, 7)
     case "upcoming":
       return at >= now.getTime()
     case "past":
