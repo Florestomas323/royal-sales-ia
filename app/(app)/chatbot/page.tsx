@@ -82,7 +82,7 @@ const MENSAJES: Record<string, string> = {
   bot_no_responde: "El bot no respondió. Puede estar reiniciando; intenta de nuevo en un minuto.",
   clave_invalida: "La clave de servicio del bot no coincide. Revisa la configuración.",
   clave_servicio_desactualizada:
-    "La clave del chatbot que Royal tiene para este workspace es antigua: el bot ya usa la clave de integración vigente del workspace. Hay que actualizarla en la configuración del servidor (ROYAL_CITA_SERVICIOS).",
+    "Royal aún no tiene la clave vigente del chatbot de este workspace. Se actualiza sola, de forma segura, en cuanto el bot envíe a Royal el próximo prospecto de este workspace; vuelve a abrir esta vista después.",
   bot_sin_clave_del_workspace:
     "Royal tiene la clave vigente de este workspace, pero el bot que lo atiende no la reconoce. Revisa la clave de este workspace en la configuración del bot.",
     mfa_required: "Tu sesión no completó la verificación en dos pasos. Cierra sesión y vuelve a entrar.",

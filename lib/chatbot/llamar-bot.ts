@@ -1,4 +1,5 @@
 import { hashKey, readIntegration } from "@/lib/website/integration-store"
+import { leerClaveCapturada } from "./clave-capturada"
 import { claveVigenteTrasRechazo, clavesDelWorkspace, servicioDelWorkspace, type ServicioBot } from "./servicio-bot"
 
 /**
@@ -16,6 +17,8 @@ export type ResultadoBot =
 export interface DepsBot {
   fetch: typeof fetch
   leerKeyHash: (workspaceId: string) => Promise<string | null>
+  /** Clave vigente aprendida de /api/website/leads (clave-capturada.ts). */
+  leerClaveCapturada?: (workspaceId: string) => Promise<string | null>
   env: Record<string, string | undefined>
 }
 
@@ -25,6 +28,7 @@ const depsReales: DepsBot = {
     const i = await readIntegration(ws)
     return i && i.status === "connected" ? i.keyHash : null
   },
+  leerClaveCapturada,
   env: process.env,
 }
 
@@ -77,14 +81,25 @@ export async function llamarBot(
   } catch {
     keyHash = null
   }
-  const vigente = claveVigenteTrasRechazo(clavesDelWorkspace(workspaceId, deps.env), servicio.clave, keyHash, hashKey)
+  const candidatas = clavesDelWorkspace(workspaceId, deps.env)
+  let capturada: string | null = null
+  if (keyHash && deps.leerClaveCapturada) {
+    try {
+      capturada = await deps.leerClaveCapturada(workspaceId)
+    } catch {
+      capturada = null
+    }
+    if (capturada && !candidatas.includes(capturada)) candidatas.push(capturada)
+  }
+  const vigente = claveVigenteTrasRechazo(candidatas, servicio.clave, keyHash, hashKey)
+  const origen = vigente.clave !== null && vigente.clave === capturada ? "capturada" : "configuracion"
   const base = `workspace=${workspaceId} compartido=${servicio.compartidoCon || "no"} host=${host(servicio.url)}`
 
   if (vigente.clave) {
     try {
       const r2 = await pedir(vigente.clave)
       if (r2.datos && r2.res.status !== 401) {
-        console.warn(`[chatbot-clave] ${base} configurada=rechazada recuperada=si (coincide con la integración vigente)`)
+        console.warn(`[chatbot-clave] ${base} configurada=rechazada recuperada=si origen=${origen} (coincide con la integración vigente)`)
         return { ok: true, status: r2.res.status, datos: r2.datos, servicio, claveRecuperada: true }
       }
     } catch { /* cae al diagnóstico */ }
@@ -98,7 +113,7 @@ export async function llamarBot(
         ? "bot_sin_clave_del_workspace" // la de Royal es la vigente: falta o difiere en el bot
         : "clave_invalida" // sin integración con la que comparar
   console.warn(
-    `[chatbot-clave] ${base} configurada=rechazada coincideIntegracion=${vigente.configuradaCoincide ?? "sin_integracion"} error=${error}`,
+    `[chatbot-clave] ${base} configurada=rechazada coincideIntegracion=${vigente.configuradaCoincide ?? "sin_integracion"} capturada=${capturada ? "no_vigente" : "ninguna"} error=${error}`,
   )
   return { ok: false, status: 401, error }
 }

@@ -36,6 +36,7 @@
     "app/api/auth/invitation/route.ts",
     "lib/chatbot/servicio-bot.ts",
     "lib/chatbot/llamar-bot.ts",
+    "lib/chatbot/clave-capturada.ts",
     "lib/website/integration-store.ts",
     "app/api/chatbot/route.ts",
     "app/api/meta/ad-preview/route.ts",
