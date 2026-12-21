@@ -11,7 +11,7 @@ import {
   type MutationErrorCode,
 } from "@/lib/server/mutation-errors"
 import { PIPELINES, STAGE_LABELS } from "@/lib/constants"
-import { requiresLocation } from "@/lib/appointments"
+import { canBookForOthers, canBookOnLead, requiresLocation } from "@/lib/appointments"
 import type { AppointmentLocation, AppointmentType, Lead, LeadType, PipelineStage } from "@/types"
 
 export const runtime = "nodejs"
@@ -107,11 +107,10 @@ export async function POST(request: Request) {
     const role = membership.role
     const isSuper = role === "super_admin"
     const sameWorkspace = membership.workspaceId === workspaceId
-    // Telemarketing keeps its existing policy: only its own prospects.
-    const allowed =
-      isSuper
-      || (sameWorkspace && (role === "client_admin" || role === "manager"))
-      || (sameWorkspace && role === "sales_rep" && lead.assignedToId === membership.userId)
+    // Telemarketing books on ANY lead of its own workspace (Tomas,
+    // 2026-12-21); the meeting is assigned to the rep. Never another workspace.
+    const actor = { role, workspaceId: membership.workspaceId, isSuperAdmin: isSuper }
+    const allowed = canBookOnLead(actor, { workspaceId })
 
     if (!allowed) {
       // Before reporting a permission problem, check whether the person's own
@@ -140,7 +139,7 @@ export async function POST(request: Request) {
     // which is verified against the lead's workspace.
     let assignedToId = membership.userId
     if (body.assignedToId && body.assignedToId !== membership.userId) {
-      if (!isSuper && role !== "client_admin" && role !== "manager") {
+      if (!canBookForOthers(actor)) {
         log("insufficient_role", "reassign")
         return fail("insufficient_role", operationId)
       }
