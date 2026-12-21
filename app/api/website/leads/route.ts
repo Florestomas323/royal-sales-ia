@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getAdminDb, isAdminNotConfigured } from "@/lib/firebase/admin"
 import { resolveByKey, touchLastReceived } from "@/lib/website/integration-store"
 import { allow } from "@/lib/website/rate-limit"
+import { debeCapturarClave, guardarClaveCapturada } from "@/lib/chatbot/clave-capturada"
 import { buildWebsiteLead, keyLooksValid, parseWebsiteLead } from "@/lib/website-leads"
 import { createOrReuseLeadAtomic, leadOutcomeOf } from "@/lib/lead-dedup-server"
 import { notifyNewLeadServer } from "@/lib/notifications/server"
@@ -158,6 +159,18 @@ export async function POST(request: Request) {
       duplicatePatch: { receivedAt: now },
     }, db)
     await touchLastReceived(integration.workspaceId, now)
+    // Workspace atendido por un bot compartido: ese bot lo identifica con esta
+    // misma clave. Royal la guarda cifrada para leer su Chatbot aunque la copia
+    // de ROYAL_CITA_SERVICIOS quede vieja. Nunca bloquea ni registra la clave.
+    if (debeCapturarClave(integration.workspaceId)) {
+      try {
+        if (await guardarClaveCapturada(integration.workspaceId, key, integration.keyHash)) {
+          console.info(`[chatbot-clave] workspace=${integration.workspaceId} capturada=actualizada (cifrada)`)
+        }
+      } catch {
+        console.warn(`[chatbot-clave] workspace=${integration.workspaceId} capturada=error_al_guardar`)
+      }
+    }
 
     if (result.duplicate) {
       log("duplicate", {

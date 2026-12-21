@@ -151,3 +151,76 @@ test("las tres rutas del Chatbot pasan por llamarBot (no llaman al bot por su cu
     assert.ok(!/mWKH62sWQHEwjLMvPZ8q|IS206ZW8IcWZhKAy7vNS/.test(src), `${f} sin ids de workspace fijos`)
   }
 })
+
+// ---- Clave capturada (2026-12-21): Royal no tiene la vigente en su configuración,
+// pero la aprendió, cifrada, de una petición autenticada a /api/website/leads.
+const cap = require(join(build, "lib/chatbot/clave-capturada.js"))
+const SECRETO = "secreto-servidor-ficticio-0123456789abcdef"
+
+test("clave capturada: con ROYAL_CITA_SERVICIOS vieja, lee los chats del invitado con la clave aprendida", async () => {
+  const bot = botCompartido({ [HOST]: K_HOST_SERVICIO, [GUEST]: K_GUEST_VIGENTE })
+  const cifrada = cap.cifrarClave(K_GUEST_VIGENTE, GUEST, SECRETO)
+  const log = capturar()
+  const r = await llamarBot(GUEST, "chats", {}, {
+    fetch: bot.fetch, env: env(), leerKeyHash: async () => sha(K_GUEST_VIGENTE),
+    leerClaveCapturada: async (ws) => cap.descifrarClave(cifrada, ws, SECRETO),
+  })
+  log.fin()
+  assert.equal(r.ok, true)
+  assert.equal(r.claveRecuperada, true)
+  assert.deepEqual(r.datos.chats.map((c) => c.id), ["c-guest-1", "c-guest-2"])
+  assert.ok(bot.llamadas.every((l) => l.host === "bot-compartido.invalid"), "nunca llama al servicio apagado")
+  assert.ok(bot.llamadas.every((l) => l.clave !== K_HOST_SERVICIO), "nunca usa la clave del anfitrión")
+  assert.ok(log.lineas.some((l) => l.includes("origen=capturada")))
+  for (const l of log.lineas) for (const s of SECRETOS) assert.ok(!l.includes(s), "los logs no llevan claves")
+})
+
+test("clave capturada vieja (la integración rotó) no se usa: diagnóstico exacto", async () => {
+  const bot = botCompartido({ [HOST]: K_HOST_SERVICIO, [GUEST]: K_GUEST_VIGENTE })
+  const log = capturar()
+  const r = await llamarBot(GUEST, "chats", {}, {
+    fetch: bot.fetch, env: env(), leerKeyHash: async () => sha(K_GUEST_VIGENTE),
+    leerClaveCapturada: async () => "k-capturada-de-antes-ficticia",
+  })
+  log.fin()
+  assert.equal(r.ok, false)
+  assert.equal(r.error, "clave_servicio_desactualizada")
+  assert.equal(bot.llamadas.length, 1)
+})
+
+test("anfitrión: no lee la clave capturada ni cambia nada", async () => {
+  const bot = botCompartido({ [HOST]: K_HOST_SERVICIO, [GUEST]: K_GUEST_VIGENTE })
+  let leida = false
+  const r = await llamarBot(HOST, "chats", {}, {
+    fetch: bot.fetch, env: env(), leerKeyHash: async () => null,
+    leerClaveCapturada: async () => { leida = true; return null },
+  })
+  assert.equal(r.ok, true)
+  assert.equal(leida, false)
+  assert.deepEqual(bot.llamadas.map((l) => l.clave), [K_HOST_SERVICIO])
+})
+
+test("cifrado: ida y vuelta, ligado al workspace y a la llave del servidor", () => {
+  const c = cap.cifrarClave(K_GUEST_VIGENTE, GUEST, SECRETO)
+  assert.ok(!JSON.stringify(c).includes(K_GUEST_VIGENTE))
+  assert.equal(cap.descifrarClave(c, GUEST, SECRETO), K_GUEST_VIGENTE)
+  assert.equal(cap.descifrarClave(c, HOST, SECRETO), null, "no sirve en el documento de otro workspace")
+  assert.equal(cap.descifrarClave(c, GUEST, SECRETO + "x"), null, "otra llave del servidor no la abre")
+  assert.equal(cap.descifrarClave({ ...c, datos: Buffer.from("x").toString("base64") }, GUEST, SECRETO), null)
+})
+
+test("solo capturan los workspaces atendidos por un bot compartido", () => {
+  assert.equal(cap.debeCapturarClave(GUEST, env()), true)
+  assert.equal(cap.debeCapturarClave(HOST, env()), false)
+  assert.equal(cap.debeCapturarClave(GUEST, { ...env(), ROYAL_CITA_COMPARTIDOS: "" }), false)
+  assert.equal(cap.secretoDelServidor({}), null)
+  assert.equal(cap.secretoDelServidor({ FIREBASE_SERVICE_ACCOUNT_JSON: JSON.stringify({ private_key: "x".repeat(40) }) })?.length, 64)
+})
+
+test("la ruta de prospectos captura la clave sin registrarla y sin bloquear", () => {
+  const src = readFileSync(join(root, "app/api/website/leads/route.ts"), "utf8")
+  assert.match(src, /debeCapturarClave\(integration\.workspaceId\)/)
+  assert.match(src, /guardarClaveCapturada\(integration\.workspaceId, key, integration\.keyHash\)/)
+  for (const l of src.split("\n").filter((x) => x.includes("[chatbot-clave]"))) assert.ok(!/\$\{key\}/.test(l))
+  assert.ok(!/mWKH62sWQHEwjLMvPZ8q|IS206ZW8IcWZhKAy7vNS/.test(src))
+})

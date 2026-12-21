@@ -387,6 +387,19 @@ de relleno.
     Si ninguna coincide, responde `clave_servicio_desactualizada` (la de Royal es vieja) o
     `bot_sin_clave_del_workspace` (la de Royal es la vigente y el bot no la tiene). Nunca
     registra valores de clave, y nunca prueba la clave del anfitrión ni la de otro workspace.
+  - **Clave aprendida (2026-12-21):** `ROYAL_CITA_SERVICIOS` es un secreto de solo escritura
+    y no se puede editar solo una entrada sin arriesgar las demás. Por eso, cuando
+    `/api/website/leads` recibe una petición autenticada para un workspace invitado de
+    `ROYAL_CITA_COMPARTIDOS`, guarda esa clave cifrada en `chatbotClavesServicio/{ws}`
+    (`lib/chatbot/clave-capturada.ts`):
+    - AES-256-GCM, con una llave derivada por HKDF de la clave privada de la cuenta de
+      servicio y el workspaceId como dato autenticado;
+    - una colección cerrada a todo cliente por la regla final de `firestore.rules`;
+    - se escribe solo cuando cambia el `keyHash`.
+
+    `llamarBot` la añade a las candidatas tras un rechazo y solo la usa si coincide con
+    la integración vigente. Si la integración rota, la copia vieja se ignora y se
+    reemplaza con el siguiente prospecto. El anfitrión nunca la lee.
 - **Escritura (bot → Royal):** `/api/website/leads` y `/api/website/leads/status`
   exigen que `X-Expected-Workspace`, si viene, coincida con el workspace de la clave
   (409 `workspace_mismatch`).
