@@ -48,8 +48,12 @@ const RULES = readFileSync(join(root, "firestore.rules"), "utf8")
  *                   Firebase → Rules at the time of writing; until it is
  *                   published the app falls back to assigned-only reads
  *                   (lib/firebase/read-scope.ts) and this check fails.
+ *   c686bc71…2f8258  2026-12-21: Telemarketing books on any lead of its
+ *                   workspace and reschedules meetings it booked. PENDING
+ *                   publication; the app books through /api/appointments
+ *                   (Admin SDK), so creating works before publication.
  */
-const PUBLISHED_RULES_SHA256 = "d3ea89502c30c73b6cf488f313878786371d1552d65d8dabd224f211b5cca1f9"
+const PUBLISHED_RULES_SHA256 = "c686bc718d138c30c741725a0b541c3d5f17aa8366893c9659a77280e02f8258"
 
 /** `emulators:exec --project X` exports X; single-project mode requires using it. */
 const PROJECT_ID = process.env.GCLOUD_PROJECT || "demo-royal-sales-ia"

@@ -22,7 +22,7 @@ import { AddressFields } from "@/components/appointments/address-fields"
 import { AddToCalendar } from "@/components/appointments/add-to-calendar"
 import {
   DURATIONS, EMPTY_LOCATION, defaultScheduledAt, fromLocalInput, hasErrors, isBlankLocation,
-  normalizeLocation, requiresLocation, toLocalInput, typesFor, validateDraft, type LocationErrors,
+  canBookForOthers, normalizeLocation, requiresLocation, toLocalInput, typesFor, validateDraft, type LocationErrors,
 } from "@/lib/appointments"
 import { memberLabel } from "@/lib/team"
 import { t } from "@/lib/i18n"
@@ -87,6 +87,10 @@ export function ScheduleDialog({
   /** Set once the appointment exists, so the export button has real data. */
   const [saved, setSaved] = useState<Appointment | null>(null)
   const locationRequired = requiresLocation(leadType, type)
+  // A rep may not reassign; admins and managers may. A rep's new meeting is
+  // theirs, whoever owns the lead — that is what the server assigns too.
+  const canReassign = canBookForOthers({ role, isSuperAdmin })
+  const ownUserId = membership?.userId ?? ""
 
   useEffect(() => {
     if (!open) return
@@ -95,17 +99,15 @@ export function ScheduleDialog({
     setDuration(appointment?.durationMinutes ?? 60)
     setType(appointment?.type ?? types[0])
     // Prefill the owner from the appointment, else from the lead. Never guess.
-    setOwnerId(appointment?.assignedToId ?? target.assignedToId ?? "")
+    setOwnerId(appointment?.assignedToId ?? (canReassign ? target.assignedToId : ownUserId) ?? "")
     setNotes(appointment?.notes ?? "")
     // Rescheduling loads the address stored ON THE APPOINTMENT, so it can be
     // edited here without ever touching the lead's own address.
     setLocation(appointment?.location ?? EMPTY_LOCATION)
     setSaved(null)
-  }, [open, appointment, target.assignedToId, types, zona])
+  }, [open, appointment, target.assignedToId, types, zona, canReassign, ownUserId])
 
   const owners = eligibleAssignees(users, target.workspaceId)
-  // A rep may not reassign; admins and managers may.
-  const canReassign = isSuperAdmin || role === "client_admin" || role === "manager"
 
   async function handleSave() {
     if (saving) return

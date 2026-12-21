@@ -9,7 +9,7 @@ import type { FieldValue } from "firebase/firestore"
 import { useReadScope } from "./read-scope"
 import { db } from "./client"
 import { useWorkspace } from "./workspace-context"
-import { sortForAgenda } from "@/lib/appointments"
+import { canMoveLeadStage, sortForAgenda } from "@/lib/appointments"
 import { PIPELINES, STAGE_LABELS } from "@/lib/constants"
 import { stageActivity, type ActorContext } from "./activities"
 import { MutationError } from "./leads"
@@ -201,7 +201,9 @@ export async function setAppointmentStatus(
       const leadSnap = await getDoc(doc(db, "leads", appt.leadId))
       const lead = leadSnap.exists() ? (leadSnap.data() as Lead) : null
       const leadType: LeadType = lead?.leadType ?? appt.leadType
-      if (lead && !stillActive && lead.stage === meetingStageFor(leadType)) {
+      // A rep cancelling their meeting on somebody else's lead changes only the
+      // meeting: the Rules would refuse the lead write and sink the batch.
+      if (lead && !stillActive && lead.stage === meetingStageFor(leadType) && canMoveLeadStage(actor, lead)) {
         const to = followUpStageFor(leadType)
         batch.update(doc(db, "leads", appt.leadId), { stage: to })
         stageActivity(batch, { id: appt.leadId, workspaceId: appt.workspaceId }, actor, {

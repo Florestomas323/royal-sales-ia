@@ -48,13 +48,53 @@ export interface CalendarActor {
 
 export function canManageAppointment(
   actor: CalendarActor,
-  appointment: Pick<Appointment, "workspaceId" | "assignedToId">,
+  appointment: Pick<Appointment, "workspaceId" | "assignedToId"> & Partial<Pick<Appointment, "createdBy">>,
 ): boolean {
   if (actor.isSuperAdmin) return true
   if (!actor.workspaceId || actor.workspaceId !== appointment.workspaceId) return false
   if (actor.role === "client_admin" || actor.role === "manager") return true
-  if (actor.role === "sales_rep") return !!actor.userId && appointment.assignedToId === actor.userId
+  // Telemarketing: the meetings assigned to them AND the ones they booked
+  // (an admin may have handed one to somebody else afterwards).
+  if (actor.role === "sales_rep") {
+    return !!actor.userId && (appointment.assignedToId === actor.userId || appointment.createdBy === actor.userId)
+  }
   return false // viewer: read-only
+}
+
+/**
+ * Who may BOOK a meeting on a given lead (Tomas, 2026-12-21): super admin
+ * anywhere; client_admin, manager and Telemarketing on ANY active lead of
+ * their own workspace — a rep confirms meetings for prospects that are not
+ * necessarily assigned to them. The meeting is then assigned to the rep
+ * (see bookingAssignee). viewer never books. Same check in
+ * app/api/appointments/route.ts and the create branch of firestore.rules.
+ */
+export function canBookOnLead(
+  actor: Pick<CalendarActor, "role" | "workspaceId" | "isSuperAdmin">,
+  lead: { workspaceId: string; archived?: boolean },
+): boolean {
+  if (lead.archived === true) return false
+  if (actor.isSuperAdmin) return true
+  if (!actor.workspaceId || actor.workspaceId !== lead.workspaceId) return false
+  return actor.role === "client_admin" || actor.role === "manager" || actor.role === "sales_rep"
+}
+
+/** Admins and managers may book on behalf of another member; a rep books for themself. */
+export function canBookForOthers(actor: Pick<CalendarActor, "role" | "isSuperAdmin">): boolean {
+  return actor.isSuperAdmin || actor.role === "client_admin" || actor.role === "manager"
+}
+
+/**
+ * Whether cancelling / missing a meeting may also move ITS LEAD back to
+ * follow-up in the same write. A rep can only write leads assigned to them
+ * (firestore.rules), so on somebody else's lead only the meeting changes.
+ */
+export function canMoveLeadStage(
+  actor: { role: UserRole; userId: string },
+  lead: { assignedToId?: string | null },
+): boolean {
+  if (actor.role === "super_admin" || actor.role === "client_admin" || actor.role === "manager") return true
+  return actor.role === "sales_rep" && !!lead.assignedToId && lead.assignedToId === actor.userId
 }
 
 /** Whether this person may schedule at all (viewer cannot). */
@@ -233,3 +273,27 @@ export function meetingStageFor(leadType: LeadType): string {
 
 export { PIPELINES }
 export type { AppointmentStatus, AppointmentType }
+
+/**
+ * Leads offered by the Calendar's "Agendar cita" picker: active, bookable by
+ * this person (canBookOnLead) and matching the search on name or phone.
+ * Newest first, capped so a phone never renders thousands of rows.
+ */
+export function leadsToBook<L extends { id: string; name: string; phone?: string | null; workspaceId: string; archived?: boolean; createdAt?: string }>(
+  leads: L[],
+  actor: Pick<CalendarActor, "role" | "workspaceId" | "isSuperAdmin">,
+  search: string,
+  limit = 30,
+): L[] {
+  const q = search.trim().toLowerCase()
+  const digits = q.replace(/\D/g, "")
+  return leads
+    .filter((l) => canBookOnLead(actor, l))
+    .filter((l) =>
+      !q
+      || l.name.toLowerCase().includes(q)
+      || (digits.length >= 3 && (l.phone ?? "").replace(/\D/g, "").includes(digits)),
+    )
+    .sort((a, b) => (Date.parse(b.createdAt ?? "") || 0) - (Date.parse(a.createdAt ?? "") || 0))
+    .slice(0, limit)
+}

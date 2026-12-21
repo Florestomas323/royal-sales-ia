@@ -93,5 +93,8 @@ test("'Fue cita': admin, assistant and the rep the meeting belongs to may comple
 test("'Fue cita' is refused to a viewer, another workspace, and a rep on someone else's meeting", () => {
   assert.equal(complete("auth-vw").allowed, false)
   assert.equal(complete("auth-out").allowed, false)
-  assert.equal(complete("auth-tm", { ...appointment, assignedToId: "u-other" }).allowed, false)
+  // Someone else's = neither assigned to nor booked by the rep (2026-12-21:
+  // a rep also manages the meetings they booked).
+  assert.equal(complete("auth-tm", { ...appointment, assignedToId: "u-other", createdBy: "u-other" }).allowed, false)
+  assert.equal(complete("auth-tm", { ...appointment, assignedToId: "u-other" }).allowed, true)
 })

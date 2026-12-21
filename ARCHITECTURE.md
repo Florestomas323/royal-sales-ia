@@ -359,6 +359,24 @@ de relleno.
   liberar: si el proveedor falla no se cobra. 429 sin llamar a OpenAI. Pregunta
   ≤800 caracteres e historial ≤6 turnos; la conversación no se persiste.
 
+## 5e-ter. Telemarketing agenda citas (dic 2026)
+
+`sales_rep` agenda en **cualquier prospecto activo de su workspace**, no solo en los asignados.
+La cita queda vinculada al prospecto y a nombre del rep. Una sola política, en tres sitios:
+
+- `canBookOnLead` y `canBookForOthers` (`lib/appointments.ts`);
+- `POST /api/appointments`, la vía que usa la app, con Admin SDK;
+- la rama `create` de `appointments` en `firestore.rules`.
+
+El rep reprograma o cancela las citas que tiene asignadas **o que agendó**
+(`canManageAppointment` y la rama `update`). No reasigna, no borra (`delete` sigue siendo solo
+de client_admin y super_admin) y no toca otro workspace.
+
+Si cancela su cita en el prospecto de otra persona, solo cambia la cita (`canMoveLeadStage`):
+las reglas de `leads` no le dejan mover la etapa de un prospecto ajeno. El Calendario tiene el
+botón «Agendar cita» (`components/calendar/new-appointment.tsx`), con buscador de prospectos y
+el mismo formulario de la ficha.
+
 ## 5e-bis. Horas de citas en la zona del workspace (dic 2026)
 
 Las citas se guardan como instantes ISO en UTC y no cambian. Se **muestran** y se **escriben** en

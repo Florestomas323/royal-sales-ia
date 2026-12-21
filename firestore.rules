@@ -824,15 +824,6 @@ service cloud.firestore {
           && typeMatchesLeadType(request.resource.data.leadType, request.resource.data.type);
       }
 
-      /**
-       * A rep may only schedule on a lead that is actually theirs. Without
-       * this, knowing a colleague's leadId would be enough to attach meetings
-       * to leads they cannot even read.
-       */
-      function repOwnsReferencedLead() {
-        return referencedLead().assignedToId == myUserId();
-      }
-
       // WORKSPACE VISIBILITY (2026-12-20): every active member of the
       // workspace reads all of its appointments. The assignee is who is
       // responsible, not who may look. Writes below still follow assignment.
@@ -840,6 +831,12 @@ service cloud.firestore {
 
       // Always born as 'scheduled', signed by its creator, pointing at a real
       // lead of that same workspace. A viewer can never create.
+      // TELEMARKETING BOOKS (2026-12-21): a rep may book on ANY lead of their
+      // own workspace — they read all of them since 2026-12-20 and confirm
+      // meetings for prospects not necessarily assigned to them. The meeting
+      // is always theirs (assignedToId == themself). leadIsInSameWorkspace()
+      // keeps other workspaces out. Mirrors canBookOnLead (lib/appointments.ts)
+      // and app/api/appointments/route.ts, which is the path the app uses.
       allow create: if validAppointmentShape()
         && request.resource.data.status == 'scheduled'
         && request.resource.data.createdBy == myUserId()
@@ -849,19 +846,19 @@ service cloud.firestore {
           isSuperAdmin()
           || isWsAdmin(request.resource.data.workspaceId)
           || (isWsRep(request.resource.data.workspaceId)
-              && request.resource.data.assignedToId == myUserId()
-              && repOwnsReferencedLead())
+              && request.resource.data.assignedToId == myUserId())
         );
 
       // Reschedule, cancel, complete. A rep may only touch their own meetings
-      // and may not hand them to somebody else.
+      // — assigned to them, or booked by them — and may not hand them to
+      // somebody else. Mirrors canManageAppointment (lib/appointments.ts).
       allow update: if validAppointmentShape()
         && apptImmutablesKept()
         && (
           isSuperAdmin()
           || isWsAdmin(resource.data.workspaceId)
           || (isWsRep(resource.data.workspaceId)
-              && resource.data.assignedToId == myUserId()
+              && (resource.data.assignedToId == myUserId() || resource.data.createdBy == myUserId())
               && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['assignedToId']))
         );
 

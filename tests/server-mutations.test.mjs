@@ -273,16 +273,35 @@ test("3d. una demostración de ventas exige dirección, con su propio código", 
   assert.equal(res.body.error, "address_required", "no es un problema de permisos")
 })
 
-test("3e. Telemarketing solo agenda sobre un prospecto suyo", async () => {
+test("3e. Telemarketing agenda en cualquier prospecto de su workspace, a su nombre (2026-12-21)", async () => {
   seed({ assignedToId: "u-tm" })
   state.auth = asUser("sales_rep", APC, "u-tm")
   assert.equal((await postAppointment({ leadId: "L1", scheduledAt: "2026-10-01T15:00:00Z", type: "demo", location: ADDRESS })).status, 200)
 
+  // Prospecto de otra persona: ahora puede, y la cita queda asignada al rep.
   seed({ assignedToId: "otra-persona" })
   state.auth = asUser("sales_rep", APC, "u-tm")
   const res = await postAppointment({ leadId: "L1", scheduledAt: "2026-10-01T15:00:00Z", type: "demo", location: ADDRESS })
-  assert.equal(res.status, 403)
-  assert.equal(res.body.error, "insufficient_role")
+  assert.equal(res.status, 200)
+  const creada = state.writes.filter((w) => w.op === "set" && w.path.startsWith("appointments/")).at(-1)?.data
+  assert.ok(creada, "la cita se escribe, vinculada al prospecto")
+  assert.equal(creada.leadId, "L1")
+  assert.equal(creada.assignedToId, "u-tm")
+  assert.equal(creada.createdBy, "u-tm")
+
+  // Pero no a nombre de otra persona.
+  seed({ assignedToId: "otra-persona" })
+  state.auth = asUser("sales_rep", APC, "u-tm")
+  const otra = await postAppointment({ leadId: "L1", scheduledAt: "2026-10-01T15:00:00Z", type: "demo", location: ADDRESS, assignedToId: "otra-persona" })
+  assert.equal(otra.status, 403)
+  assert.equal(otra.body.error, "insufficient_role")
+
+  // viewer sigue fuera.
+  seed({ assignedToId: "otra-persona" })
+  state.auth = asUser("viewer", APC, "u-vw")
+  const vw = await postAppointment({ leadId: "L1", scheduledAt: "2026-10-01T15:00:00Z", type: "demo", location: ADDRESS })
+  assert.notEqual(vw.status, 200)
+  assert.equal(state.writes.length, 0, "viewer no escribe nada")
 })
 
 test("3f. un prospecto en la papelera no admite citas", async () => {
@@ -488,7 +507,9 @@ test("6d. quitar la comprobación de workspace de la campaña rompería el aisla
 
 test("6e. manager es un rol autorizado explícito para agendar", () => {
   const appt = read("app/api/appointments/route.ts")
-  assert.match(appt, /role === "client_admin" \|\| role === "manager"/)
+  assert.match(appt, /canBookOnLead\(actor, \{ workspaceId \}\)/)
+  const lib = read("lib/appointments.ts")
+  assert.match(lib, /actor\.role === "client_admin" \|\| actor\.role === "manager" \|\| actor\.role === "sales_rep"/)
 })
 
 test("los diálogos usan las rutas de servidor, no escrituras directas", () => {

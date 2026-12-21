@@ -9,6 +9,7 @@ import { describeError } from "@/lib/firebase/errors"
 import { cn } from "@/lib/utils"
 import { AppointmentCard } from "@/components/calendar/appointment-card"
 import { ScheduleDialog } from "@/components/appointments/schedule-dialog"
+import { NewAppointment } from "@/components/calendar/new-appointment"
 import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -150,6 +151,11 @@ export function CalendarView() {
             <RefreshCw className={cn("size-3.5", syncing && "animate-spin")} data-icon="inline-start" />
             {c.sync.action}
           </Button>
+        </div>
+      )}
+      {canSchedule(actor) && (
+        <div className="flex justify-end">
+          <NewAppointment leads={leads} actor={actor} />
         </div>
       )}
       {!canSchedule(actor) && (
